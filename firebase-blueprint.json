@@ -1,0 +1,1018 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "User profile document containing authentication metadata, server-governed RBAC role/status, temporary grants, and enrolled training tracks.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Unique user ID matching auth.uid" },
+        "email": { "type": "string", "maxLength": 160, "description": "User account email address" },
+        "phoneNumber": { "type": "string", "maxLength": 32, "description": "Optional phone number for OTP auth" },
+        "displayName": { "type": "string", "maxLength": 120, "description": "Full name of the user" },
+        "photoURL": { "type": "string", "maxLength": 512, "description": "Avatar image URL" },
+        "role": {
+          "type": "string",
+          "enum": ["student", "instructor", "lab_tech", "org_manager", "manager", "guardian", "admin", "system_admin"],
+          "description": "Server-assigned RBAC role mirrored from Firebase custom claims (null while pending)"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "active", "suspended"],
+          "description": "Server-governed account approval status"
+        },
+        "enrolledTrack": {
+          "type": "string",
+          "enum": ["maintenance", "networking", "dual", "none"],
+          "description": "Primary learning specialization track"
+        },
+        "preferredLanguage": {
+          "type": "string",
+          "enum": ["en", "fr"],
+          "description": "User interface language preference"
+        },
+        "orgName": { "type": "string", "maxLength": 160, "description": "Assigned branch or enterprise organization" },
+        "cohortId": { "type": "string", "maxLength": 128, "description": "Assigned cohort identifier" },
+        "completedLabs": { "type": "number", "description": "Server-confirmed completed labs count" },
+        "totalLabs": { "type": "number", "description": "Total assigned labs count" },
+        "certReadiness": { "type": "number", "description": "Computed certification readiness score 0-100" },
+        "linkedStudentIds": { "type": "array", "description": "Bounded list of student UIDs linked to a guardian (max 10)" },
+        "approvedBy": { "type": "string", "maxLength": 128, "description": "UID of admin who approved the account" },
+        "approvedAt": { "type": "string", "maxLength": 64, "description": "ISO timestamp of last approval/role change" },
+        "roleExpiresAt": { "type": "string", "maxLength": 64, "description": "ISO timestamp when a temporary role grant automatically expires" },
+        "fallbackRole": {
+          "type": "string",
+          "enum": ["student", "instructor", "lab_tech", "org_manager", "manager", "guardian", "admin"],
+          "description": "Role restored once temporary grant expires"
+        },
+        "tempGrantReason": { "type": "string", "maxLength": 300, "description": "Reason documented for temporary elevation" },
+        "guardianRecoveryRequestedAt": { "type": "string", "maxLength": 64, "description": "Last guardian recovery/password reset trigger timestamp" },
+        "twoFactorVerified": { "type": "boolean", "description": "Indicates whether staff 2FA verification has been confirmed" },
+        "smsAlertsEnabled": { "type": "boolean", "description": "User opt-in for SMS alerts and schedule reminders" },
+        "twoFactorPreference": { "type": "boolean", "description": "User two-factor authentication enforcement preference" },
+        "createdAt": { "type": "string", "maxLength": 64, "description": "ISO timestamp of account creation" },
+        "lastLoginAt": { "type": "string", "maxLength": 64, "description": "ISO timestamp of last activity" }
+      },
+      "required": ["id", "status", "createdAt"]
+    },
+    "GuardianLink": {
+      "title": "GuardianLink",
+      "description": "Governed read-only link between a guardian user and a student user with parental consent tracking.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "guardianId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "relationship": { "type": "string", "maxLength": 64 },
+        "consentStatus": { "type": "string", "enum": ["granted", "pending", "revoked"] },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "guardianId", "studentId", "consentStatus", "createdBy", "createdAt"]
+    },
+    "LabSubmission": {
+      "title": "LabSubmission",
+      "description": "Interactive lab submission record with automated rubric grades and terminal logs.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "labId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "labTitle": { "type": "string", "maxLength": 200 },
+        "score": { "type": "number" },
+        "maxScore": { "type": "number" },
+        "status": { "type": "string", "enum": ["in_progress", "submitted", "graded", "flagged"] },
+        "completedAt": { "type": "string", "maxLength": 64 },
+        "contentVersion": { "type": "string", "maxLength": 32 },
+        "deviceId": { "type": "string", "maxLength": 64 },
+        "syncStatus": { "type": "string", "enum": ["pending_sync", "synced", "conflict", "failed"] },
+        "faultInjected": { "type": "string", "maxLength": 160 },
+        "reviewerNote": { "type": "string", "maxLength": 500 },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "reviewedAt": { "type": "string", "maxLength": 64 },
+        "verifiedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "studentId", "labId", "status"]
+    },
+    "GradeRecord": {
+      "title": "GradeRecord",
+      "description": "Official published academic grade record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "courseId": { "type": "string", "maxLength": 128 },
+        "score": { "type": "number" },
+        "letterGrade": { "type": "string", "maxLength": 8 },
+        "attemptId": { "type": "string", "maxLength": 128 },
+        "syncedFromOffline": { "type": "boolean" },
+        "overrideReason": { "type": "string", "maxLength": 300 },
+        "publishedAt": { "type": "string", "maxLength": 64 },
+        "publishedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "studentId", "courseId", "score", "publishedAt", "publishedBy"]
+    },
+    "Certificate": {
+      "title": "Certificate",
+      "description": "Issued HMAC-signed digital completion certificate.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "hash": { "type": "string", "maxLength": 128 },
+        "studentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "trackTitle": { "type": "string", "maxLength": 200 },
+        "certAuthority": { "type": "string", "maxLength": 160 },
+        "merkleRoot": { "type": "string", "maxLength": 64 },
+        "passScore": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["AUTHENTIC", "REVOKED"] },
+        "revocationReason": { "type": "string", "maxLength": 300 },
+        "issuedDate": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "hash", "studentId", "studentName", "trackTitle", "status", "issuedDate"]
+    },
+    "EquipmentAsset": {
+      "title": "EquipmentAsset",
+      "description": "Physical lab bench equipment tracked in the Lab-Ops module.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "assetTag": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 160 },
+        "category": { "type": "string", "enum": ["Router", "Switch", "Server", "Workstation", "Test Equipment", "Cabling"] },
+        "model": { "type": "string", "maxLength": 120 },
+        "bay": { "type": "string", "maxLength": 64 },
+        "rack": { "type": "string", "maxLength": 64 },
+        "assignedStudent": { "type": "string", "maxLength": 120 },
+        "pduLoadKw": { "type": "number" },
+        "tempC": { "type": "number" },
+        "equipment": { "type": "array", "description": "Bounded hardware device list per bench (max 16)" },
+        "status": { "type": "string", "enum": ["online", "faulty", "maintenance", "standby"] },
+        "healthPercent": { "type": "number" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "assetTag", "name", "category", "status"]
+    },
+    "MaintenanceLog": {
+      "title": "MaintenanceLog",
+      "description": "Technician bench repair, fault diagnostics, and preventive maintenance records.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "assetId": { "type": "string", "maxLength": 128 },
+        "assetTag": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "maxLength": 200 },
+        "severity": { "type": "string", "enum": ["critical", "high", "medium", "low"] },
+        "technicianId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["open", "investigating", "resolved"] },
+        "notes": { "type": "string", "maxLength": 500 },
+        "cost": { "type": "number" },
+        "sparesUsed": { "type": "array", "description": "Bounded spare SKU allocations consumed during fault repair (max 16)" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "assetId", "title", "severity", "status"]
+    },
+    "CohortAttendance": {
+      "title": "CohortAttendance",
+      "description": "Student cohort attendance records visible to instructors, managers, admins, and linked guardians.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "cohortId": { "type": "string", "maxLength": 128 },
+        "date": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "enum": ["present", "late", "excused", "absent"] },
+        "checkInMethod": { "type": "string", "enum": ["qr_scanner", "manual_override", "terminal_session"] },
+        "sessionId": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "studentId", "date", "status"]
+    },
+    "OrgTenant": {
+      "title": "OrgTenant",
+      "description": "Training centre campus or corporate enterprise client organization for multi-branch workforce management.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 160 },
+        "slug": { "type": "string", "maxLength": 128 },
+        "domain": { "type": "string", "maxLength": 160 },
+        "branchType": { "type": "string", "enum": ["campus", "enterprise", "academic_partner"] },
+        "tier": { "type": "string", "maxLength": 64 },
+        "region": { "type": "string", "maxLength": 64 },
+        "seatsAllocated": { "type": "number" },
+        "seatsUsed": { "type": "number" },
+        "aiEnabled": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["active", "suspended"] },
+        "scimStatus": { "type": "string", "maxLength": 64 },
+        "leadContact": { "type": "string", "maxLength": 160 },
+        "mrr": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "name", "slug", "seatsAllocated", "status"]
+    },
+    "SystemAuditLog": {
+      "title": "SystemAuditLog",
+      "description": "Immutable append-only security and RBAC audit ledger entries.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "timestamp": { "type": "string", "maxLength": 64 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actor": { "type": "string", "maxLength": 160 },
+        "actorRole": { "type": "string", "maxLength": 32 },
+        "action": { "type": "string", "maxLength": 64 },
+        "target": { "type": "string", "maxLength": 160 },
+        "oldRole": { "type": "string", "maxLength": 32 },
+        "newRole": { "type": "string", "maxLength": 32 },
+        "reason": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["SUCCESS", "WARN", "DENIED", "FAIL"] },
+        "merkleHash": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "timestamp", "actorUid", "actor", "actorRole", "action", "target", "status", "merkleHash"]
+    },
+    "SystemAlert": {
+      "title": "SystemAlert",
+      "description": "Security and operational incident alerts for System Administrators.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "severity": { "type": "string", "enum": ["critical", "high", "medium", "low"] },
+        "category": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "maxLength": 160 },
+        "detail": { "type": "string", "maxLength": 500 },
+        "actor": { "type": "string", "maxLength": 160 },
+        "target": { "type": "string", "maxLength": 160 },
+        "status": { "type": "string", "enum": ["open", "acknowledged", "resolved"] },
+        "acknowledgedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "severity", "category", "title", "status", "createdAt"]
+    },
+    "SystemSettings": {
+      "title": "SystemSettings",
+      "description": "Global security, session timeout, AI governance, guardian privacy, and data retention policy.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sessionTimeoutMinutes": { "type": "number" },
+        "requireStaff2FA": { "type": "boolean" },
+        "maintenanceMode": { "type": "boolean" },
+        "maintenanceMessageEn": { "type": "string", "maxLength": 300 },
+        "maintenanceMessageFr": { "type": "string", "maxLength": 300 },
+        "aiTutorEnabled": { "type": "boolean" },
+        "liveChatbotEnabled": { "type": "boolean" },
+        "aiMaxRequestsPerWindow": { "type": "number" },
+        "aiRateWindowMinutes": { "type": "number" },
+        "guardianAllowedSections": { "type": "array", "description": "Allowed visibility keys: attendance, grades, certificates, fees" },
+        "enforceAdultStudentConsent": { "type": "boolean" },
+        "rpoHours": { "type": "number" },
+        "rtoHours": { "type": "number" },
+        "lastBackupAt": { "type": "string", "maxLength": 64 },
+        "lastRestoreVerifiedAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "updatedBy": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["id", "sessionTimeoutMinutes", "maintenanceMode", "aiTutorEnabled", "liveChatbotEnabled", "updatedAt"]
+    },
+    "SiteConfig": {
+      "title": "SiteConfig",
+      "description": "Bilingual CMS configuration for public landing banner, featured courses, testimonials, and FAQs.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "banner": { "type": "object" },
+        "featuredCourses": { "type": "array" },
+        "testimonials": { "type": "array" },
+        "faqs": { "type": "array" },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "updatedBy": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["id", "updatedAt"]
+    },
+    "DataRequest": {
+      "title": "DataRequest",
+      "description": "Student or guardian data export / erasure request tracked against the 30-day compliance SLA.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "subjectUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "subjectEmail": { "type": "string", "maxLength": 160 },
+        "requestType": { "type": "string", "enum": ["export", "erasure"] },
+        "status": { "type": "string", "enum": ["pending", "in_review", "fulfilled", "rejected"] },
+        "notes": { "type": "string", "maxLength": 500 },
+        "requestedAt": { "type": "string", "maxLength": 64 },
+        "slaDueAt": { "type": "string", "maxLength": 64 },
+        "fulfilledAt": { "type": "string", "maxLength": 64 },
+        "handledBy": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["id", "subjectUid", "requestType", "status", "requestedAt", "slaDueAt"]
+    },
+    "AiUsageLog": {
+      "title": "AiUsageLog",
+      "description": "Separated AI interaction and guardrail telemetry entry kept distinct from SMS records.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "timestamp": { "type": "string", "maxLength": 64 },
+        "surface": { "type": "string", "enum": ["tutor_chat", "tutor_cli", "tutor_multimodal", "tutor_voice", "live_chatbot", "tutor_study_plan", "tutor_flashcards", "instructor_ai_author"] },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorRole": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "enum": ["ok", "guardrail_refusal", "disabled_by_policy", "rate_limited", "error"] },
+        "latencyMs": { "type": "number" },
+        "promptChars": { "type": "number" },
+        "responseChars": { "type": "number" }
+      },
+      "required": ["id", "timestamp", "surface", "status"]
+    },
+    "BackupSnapshot": {
+      "title": "BackupSnapshot",
+      "description": "Backup export metadata and restore verification audit entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "createdBy": { "type": "string", "maxLength": 160 },
+        "checksum": { "type": "string", "maxLength": 128 },
+        "collectionsIncluded": { "type": "array" },
+        "totalRecords": { "type": "number" },
+        "restoreVerifiedAt": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["created", "verified", "restored"] }
+      },
+      "required": ["id", "createdAt", "createdBy", "checksum", "totalRecords", "status"]
+    },
+    "AiChatThread": {
+      "title": "AiChatThread",
+      "description": "User-scoped multi-turn AI chatbot and Socratic tutor conversation thread.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "surface": { "type": "string", "enum": ["tutor", "copilot"] },
+        "title": { "type": "string", "maxLength": 140 },
+        "modelPreference": { "type": "string", "enum": ["auto", "hydrogen", "flash_lite"] },
+        "lastModelUsed": { "type": "string", "maxLength": 64 },
+        "messages": { "type": "array", "description": "Bounded multi-turn message history (max 40 turns)" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "userId", "surface", "title", "modelPreference", "messages", "createdAt", "updatedAt"]
+    },
+    "HardwareSimRun": {
+      "title": "HardwareSimRun",
+      "description": "Completed Three.js 3D hardware maintenance simulation checkpoint record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "assembly": { "type": "string", "enum": ["atx_bench", "catalyst_switch", "network_rack"] },
+        "scenarioId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "mode": { "type": "string", "enum": ["guided_challenge", "sandbox"] },
+        "score": { "type": "number" },
+        "maxScore": { "type": "number" },
+        "passed": { "type": "boolean" },
+        "stepsCompleted": { "type": "array", "description": "Bounded list of completed maintenance step IDs (max 12)" },
+        "notes": { "type": "string", "maxLength": 500 },
+        "verifiedByServer": { "type": "boolean" },
+        "submissionId": { "type": "string", "maxLength": 128 },
+        "stepsLog": { "type": "array", "description": "Bounded hardware 3D action log (max 60)" },
+        "completedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "userId", "assembly", "scenarioId", "mode", "score", "maxScore", "passed", "stepsCompleted", "completedAt"]
+    },
+    "StudioClip": {
+      "title": "StudioClip",
+      "description": "Browser Canvas and WebM Diagram Animator Studio export metadata.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userRole": { "type": "string", "maxLength": 32 },
+        "title": { "type": "string", "maxLength": 160 },
+        "prompt": { "type": "string", "maxLength": 500 },
+        "preset": { "type": "string", "enum": ["packet_flow", "power_rail", "thermal_airflow", "spotlight_pan"] },
+        "aspectRatio": { "type": "string", "enum": ["16:9", "9:16"] },
+        "durationSeconds": { "type": "number" },
+        "mimeType": { "type": "string", "enum": ["video/webm", "video/mp4"] },
+        "linkedTrack": { "type": "string", "enum": ["networking", "maintenance", "dual"] },
+        "linkedCourseSlug": { "type": "string", "maxLength": 160 },
+        "published": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "userId", "title", "preset", "aspectRatio", "durationSeconds", "mimeType", "createdAt"]
+    },
+    "QuizAttempt": {
+      "title": "QuizAttempt",
+      "description": "Multi-track interactive assessment and certification drill attempt record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userRole": { "type": "string", "maxLength": 32 },
+        "track": { "type": "string", "enum": ["networking", "maintenance", "dual", "safety"] },
+        "mode": { "type": "string", "enum": ["practice", "timed"] },
+        "quizTitle": { "type": "string", "maxLength": 160 },
+        "score": { "type": "number" },
+        "maxScore": { "type": "number" },
+        "percentage": { "type": "number" },
+        "passed": { "type": "boolean" },
+        "domainBreakdown": { "type": "array", "description": "Bounded per-domain score summary (max 10 items)" },
+        "durationSeconds": { "type": "number" },
+        "verifiedByServer": { "type": "boolean" },
+        "examSessionId": { "type": "string", "maxLength": 128 },
+        "completedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "userId", "track", "mode", "quizTitle", "score", "maxScore", "percentage", "passed", "domainBreakdown", "durationSeconds", "completedAt"]
+    },
+    "AuthoredLab": {
+      "title": "AuthoredLab",
+      "description": "Instructor-authored declarative YAML network topology and fault scenario draft or published specification.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 160 },
+        "track": { "type": "string", "enum": ["networking", "maintenance", "dual"] },
+        "targetCert": { "type": "string", "maxLength": 120 },
+        "yamlContent": { "type": "string", "maxLength": 24000 },
+        "status": { "type": "string", "enum": ["draft", "published"] },
+        "authorUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "title", "yamlContent", "authorUid", "updatedAt"]
+    },
+    "SpareInventoryItem": {
+      "title": "SpareInventoryItem",
+      "description": "Consumables and passive hardware spare SKU inventory entry managed by Lab Ops.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sku": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 160 },
+        "category": { "type": "string", "enum": ["Patch", "Copper", "Bulk", "Optics", "Tools", "Hardware"] },
+        "unitPrice": { "type": "string", "maxLength": 32 },
+        "quantity": { "type": "number" },
+        "unitLabel": { "type": "string", "maxLength": 64 },
+        "lowStockTrigger": { "type": "number" },
+        "autoReorder": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["HEALTHY", "LOW STOCK", "CRITICAL", "RESTOCK QUEUED"] },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "sku", "name", "category", "quantity", "status", "updatedAt"]
+    },
+    "PurchaseOrder": {
+      "title": "PurchaseOrder",
+      "description": "Lab consumables replenishment purchase order generated and approved by Lab Ops.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "poNumber": { "type": "string", "maxLength": 64 },
+        "supplier": { "type": "string", "maxLength": 160 },
+        "totalUsd": { "type": "number" },
+        "status": { "type": "string", "enum": ["draft", "ordered", "received"] },
+        "lineItemsSummary": { "type": "string", "maxLength": 1000 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "poNumber", "supplier", "totalUsd", "status", "updatedAt"]
+    },
+    "OrgSeatAction": {
+      "title": "OrgSeatAction",
+      "description": "Enterprise workforce seat assignment or revocation ledger action recorded by Organization Managers.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orgName": { "type": "string", "maxLength": 160 },
+        "memberId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberName": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 160 },
+        "action": { "type": "string", "enum": ["invite", "revoke"] },
+        "roleLabel": { "type": "string", "maxLength": 80 },
+        "enrolledTrack": { "type": "string", "maxLength": 80 },
+        "actorUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "syncedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "memberId", "email", "action", "actorUid", "syncedAt"]
+    },
+    "GuardianPreference": {
+      "title": "GuardianPreference",
+      "description": "Guardian or workforce sponsor notification channel toggles and proactive early-warning thresholds.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "emailAlerts": { "type": "boolean" },
+        "smsAlerts": { "type": "boolean" },
+        "webhookAlerts": { "type": "boolean" },
+        "attFloor": { "type": "number" },
+        "failThreshold": { "type": "number" },
+        "lastAction": { "type": "string", "enum": ["update_rules", "test_dispatch"] },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["uid", "emailAlerts", "smsAlerts", "webhookAlerts", "attFloor", "failThreshold", "updatedAt"]
+    },
+    "LessonNote": {
+      "title": "LessonNote",
+      "description": "Learner personal encrypted study notes and lesson completion checkpoint record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "courseId": { "type": "string", "maxLength": 128 },
+        "lessonId": { "type": "string", "maxLength": 128 },
+        "text": { "type": "string", "maxLength": 4000 },
+        "completed": { "type": "boolean" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "uid", "courseId", "lessonId", "updatedAt"]
+    },
+    "AiEscalationTicket": {
+      "title": "AiEscalationTicket",
+      "description": "Learner Socratic Q&A escalation ticket routed for Subject Matter Expert (Instructor) review.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "topic": { "type": "string", "maxLength": 160 },
+        "question": { "type": "string", "maxLength": 1000 },
+        "aiDraftContext": { "type": "string", "maxLength": 1000 },
+        "track": { "type": "string", "enum": ["networking", "maintenance", "dual"] },
+        "status": { "type": "string", "enum": ["open", "in_review", "resolved"] },
+        "instructorResponse": { "type": "string", "maxLength": 2000 },
+        "respondedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "studentId", "studentName", "topic", "question", "status", "createdAt", "updatedAt"]
+    },
+    "CatalogCourse": {
+      "title": "CatalogCourse",
+      "description": "Publicly discoverable bilingual certification course entry with linked authored lab IDs.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slug": { "type": "string", "maxLength": 160 },
+        "domain": { "type": "string", "enum": ["Hardware", "Operating Systems", "Networking", "Software"] },
+        "cert": { "type": "string", "maxLength": 120 },
+        "level": { "type": "string", "enum": ["Beginner", "Intermediate", "Advanced"] },
+        "durationEn": { "type": "string", "maxLength": 64 },
+        "durationFr": { "type": "string", "maxLength": 64 },
+        "labsCount": { "type": "number" },
+        "enrolledStudents": { "type": "number" },
+        "rating": { "type": "number" },
+        "price": { "type": "string", "maxLength": 64 },
+        "titleEn": { "type": "string", "maxLength": 200 },
+        "titleFr": { "type": "string", "maxLength": 200 },
+        "descriptionEn": { "type": "string", "maxLength": 1000 },
+        "descriptionFr": { "type": "string", "maxLength": 1000 },
+        "objectivesEn": { "type": "array", "description": "Bounded bilingual learning objectives in English (max 16)" },
+        "objectivesFr": { "type": "array", "description": "Bounded bilingual learning objectives in French (max 16)" },
+        "syllabusModules": { "type": "array", "description": "Bounded structured syllabus module blocks (max 12)" },
+        "linkedLabIds": { "type": "array", "description": "Bounded list of core or authored lab IDs attached to this course (max 24)" },
+        "published": { "type": "boolean" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "slug", "domain", "cert", "level", "titleEn", "descriptionEn", "published", "updatedAt"]
+    },
+    "UserNotification": {
+      "title": "UserNotification",
+      "description": "Recipient-scoped real-time alert notification for grades, certificates, Q&A replies, faults, and guardian policies.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recipientUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recipientRole": { "type": "string", "maxLength": 32 },
+        "category": { "type": "string", "enum": ["grade", "certificate", "escalation", "fault", "attendance", "guardian", "system"] },
+        "titleEn": { "type": "string", "maxLength": 160 },
+        "titleFr": { "type": "string", "maxLength": 160 },
+        "bodyEn": { "type": "string", "maxLength": 500 },
+        "bodyFr": { "type": "string", "maxLength": 500 },
+        "targetPath": { "type": "string", "maxLength": 160 },
+        "read": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "recipientUid", "category", "titleEn", "bodyEn", "read", "createdBy", "createdAt"]
+    },
+    "Cohort": {
+      "title": "Cohort",
+      "description": "Managed training cohort grouping learners, instructors, target certification tracks, and readiness analytics.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 160 },
+        "code": { "type": "string", "maxLength": 64 },
+        "track": { "type": "string", "enum": ["networking", "maintenance", "dual"] },
+        "instructorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "instructorName": { "type": "string", "maxLength": 120 },
+        "orgName": { "type": "string", "maxLength": 160 },
+        "studentIds": { "type": "array", "description": "Bounded list of enrolled learner UIDs (max 100)" },
+        "targetCert": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["active", "planned", "completed", "archived"] },
+        "startDate": { "type": "string", "maxLength": 32 },
+        "endDate": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "name", "code", "track", "instructorId", "studentIds", "status", "createdAt", "updatedAt"]
+    },
+    "ExamSession": {
+      "title": "ExamSession",
+      "description": "Server-authoritative timed certification mock exam session and final score audit.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userEmail": { "type": "string", "maxLength": 160 },
+        "userRole": { "type": "string", "maxLength": 32 },
+        "track": { "type": "string", "enum": ["ccna_200_301", "comptia_a_plus", "dual_infra"] },
+        "title": { "type": "string", "maxLength": 160 },
+        "questionIds": { "type": "array", "description": "Bounded exam question ID list (max 40)" },
+        "status": { "type": "string", "enum": ["in_progress", "submitted", "expired"] },
+        "durationSeconds": { "type": "number" },
+        "passPercent": { "type": "number" },
+        "startedAt": { "type": "string", "maxLength": 64 },
+        "expiresAt": { "type": "string", "maxLength": 64 },
+        "submittedAt": { "type": "string", "maxLength": 64 },
+        "score": { "type": "number" },
+        "maxScore": { "type": "number" },
+        "percentage": { "type": "number" },
+        "passed": { "type": "boolean" }
+      },
+      "required": ["id", "userId", "track", "title", "questionIds", "status", "durationSeconds", "passPercent", "startedAt", "expiresAt"]
+    },
+    "OrgInvite": {
+      "title": "OrgInvite",
+      "description": "Organization seat onboarding invitation claimable by email-matched learners.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tenantId": { "type": "string", "maxLength": 128 },
+        "orgName": { "type": "string", "maxLength": 160 },
+        "email": { "type": "string", "maxLength": 160 },
+        "memberName": { "type": "string", "maxLength": 120 },
+        "roleLabel": { "type": "string", "maxLength": 80 },
+        "enrolledTrack": { "type": "string", "enum": ["networking", "maintenance", "dual"] },
+        "cohortId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["pending", "accepted", "revoked", "expired"] },
+        "invitedByUid": { "type": "string", "maxLength": 128 },
+        "acceptedByUid": { "type": "string", "maxLength": 128 },
+        "acceptedAt": { "type": "string", "maxLength": 64 },
+        "expiresAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "orgName", "email", "status", "invitedByUid", "expiresAt", "createdAt"]
+    },
+    "OrgInvoice": {
+      "title": "OrgInvoice",
+      "description": "Itemized organization seat billing statement and payment ledger record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "invoiceNumber": { "type": "string", "maxLength": 64 },
+        "tenantId": { "type": "string", "maxLength": 128 },
+        "orgName": { "type": "string", "maxLength": 160 },
+        "billingPeriod": { "type": "string", "maxLength": 32 },
+        "seatsBilled": { "type": "number" },
+        "unitRateUsd": { "type": "number" },
+        "totalUsd": { "type": "number" },
+        "status": { "type": "string", "enum": ["draft", "issued", "paid", "overdue"] },
+        "lineItems": { "type": "array", "description": "Bounded invoice line items (max 20)" },
+        "issuedAt": { "type": "string", "maxLength": 64 },
+        "dueDate": { "type": "string", "maxLength": 64 },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "invoiceNumber", "orgName", "billingPeriod", "seatsBilled", "totalUsd", "status", "issuedAt"]
+    },
+    "LabReservation": {
+      "title": "LabReservation",
+      "description": "Conflict-free lab bench and physical rack reservation schedule.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "assetId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "assetTag": { "type": "string", "maxLength": 64 },
+        "bay": { "type": "string", "maxLength": 64 },
+        "cohortId": { "type": "string", "maxLength": 128 },
+        "cohortName": { "type": "string", "maxLength": 160 },
+        "reservedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reservedByName": { "type": "string", "maxLength": 120 },
+        "purpose": { "type": "string", "maxLength": 200 },
+        "startIso": { "type": "string", "maxLength": 64 },
+        "endIso": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["scheduled", "active", "completed", "cancelled"] },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "assetId", "assetTag", "bay", "reservedByUid", "reservedByName", "purpose", "startIso", "endIso", "status", "createdAt", "updatedAt"]
+    },
+    "StudyPlan": {
+      "title": "StudyPlan",
+      "description": "Learner-scoped AI-generated adaptive remediation roadmap derived from domain mastery gaps.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetCert": { "type": "string", "maxLength": 120 },
+        "track": { "type": "string", "enum": ["networking", "maintenance", "dual"] },
+        "weakestDomains": { "type": "array", "description": "Bounded list of weakest skill domains (max 8)" },
+        "summaryEn": { "type": "string", "maxLength": 800 },
+        "summaryFr": { "type": "string", "maxLength": 800 },
+        "steps": { "type": "array", "description": "Bounded ordered remediation steps (max 14)" },
+        "primaryMilestoneId": { "type": "string", "maxLength": 128 },
+        "primaryMilestoneDate": { "type": "string", "maxLength": 32 },
+        "dailyGoalMinutes": { "type": "number" },
+        "completedMinutesToday": { "type": "number" },
+        "lastCalculatedDate": { "type": "string", "maxLength": 32 },
+        "pacingStatus": { "type": "string", "enum": ["ahead", "on_track", "catch_up"] },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "userId", "targetCert", "track", "weakestDomains", "steps", "createdAt", "updatedAt"]
+    },
+    "StudyMilestone": {
+      "title": "StudyMilestone",
+      "description": "Learner-managed target certification exam or skill milestone date used to calculate adaptive daily study goals.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "titleEn": { "type": "string", "maxLength": 160 },
+        "titleFr": { "type": "string", "maxLength": 160 },
+        "targetCert": { "type": "string", "maxLength": 120 },
+        "track": { "type": "string", "enum": ["networking", "maintenance", "dual"] },
+        "targetDate": { "type": "string", "maxLength": 32 },
+        "targetReadiness": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "achieved", "archived"] },
+        "source": { "type": "string", "enum": ["learner", "cohort"] },
+        "cohortId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "userId", "titleEn", "targetCert", "track", "targetDate", "targetReadiness", "status", "createdAt", "updatedAt"]
+    },
+    "Flashcard": {
+      "title": "Flashcard",
+      "description": "Learner-scoped bilingual SM-2 spaced-repetition remediation flashcard.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "domain": { "type": "string", "maxLength": 160 },
+        "track": { "type": "string", "enum": ["networking", "maintenance", "dual"] },
+        "frontEn": { "type": "string", "maxLength": 600 },
+        "frontFr": { "type": "string", "maxLength": 600 },
+        "backEn": { "type": "string", "maxLength": 1200 },
+        "backFr": { "type": "string", "maxLength": 1200 },
+        "hintEn": { "type": "string", "maxLength": 300 },
+        "hintFr": { "type": "string", "maxLength": 300 },
+        "intervalDays": { "type": "number" },
+        "easeFactor": { "type": "number" },
+        "repetitions": { "type": "number" },
+        "nextReviewAt": { "type": "string", "maxLength": 64 },
+        "lastReviewedAt": { "type": "string", "maxLength": 64 },
+        "reviewCount": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "userId", "domain", "track", "frontEn", "backEn", "intervalDays", "easeFactor", "repetitions", "nextReviewAt", "createdAt", "updatedAt"]
+    },
+    "AttendanceSession": {
+      "title": "AttendanceSession",
+      "description": "Time-bounded instructor or lab technician hosted live QR check-in session.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "cohortId": { "type": "string", "maxLength": 128 },
+        "cohortCode": { "type": "string", "maxLength": 64 },
+        "cohortName": { "type": "string", "maxLength": 160 },
+        "hostUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "hostName": { "type": "string", "maxLength": 120 },
+        "hostRole": { "type": "string", "maxLength": 32 },
+        "bay": { "type": "string", "maxLength": 64 },
+        "reservationId": { "type": "string", "maxLength": 128 },
+        "code": { "type": "string", "maxLength": 16 },
+        "active": { "type": "boolean" },
+        "durationMinutes": { "type": "number" },
+        "checkInCount": { "type": "number" },
+        "expiresAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "cohortId", "hostUid", "hostName", "code", "active", "durationMinutes", "expiresAt", "createdAt", "updatedAt"]
+    },
+    "AlertDispatch": {
+      "title": "AlertDispatch",
+      "description": "Auditable guardian or workforce sponsor early-warning dispatch entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ruleCode": { "type": "string", "enum": ["ATT-01", "ASSESS-02"] },
+        "studentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "guardianId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "channel": { "type": "string", "enum": ["portal", "email", "sms", "webhook"] },
+        "severity": { "type": "string", "enum": ["high", "medium"] },
+        "summaryEn": { "type": "string", "maxLength": 500 },
+        "summaryFr": { "type": "string", "maxLength": 500 },
+        "consentVerified": { "type": "boolean" },
+        "triggeredByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "ruleCode", "studentId", "guardianId", "channel", "severity", "summaryEn", "consentVerified", "triggeredByUid", "createdAt"]
+    },
+    "PublicPortfolio": {
+      "title": "PublicPortfolio",
+      "description": "Opt-in sanitized public competency portfolio projection strictly stripped of PII.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "enabled": { "type": "boolean" },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "headlineEn": { "type": "string", "maxLength": 240 },
+        "headlineFr": { "type": "string", "maxLength": 240 },
+        "track": { "type": "string", "enum": ["networking", "maintenance", "dual", "none"] },
+        "certReadiness": { "type": "number" },
+        "completedLabs": { "type": "number" },
+        "domainScores": { "type": "array", "description": "Bounded verified skill domain breakdown (max 10)" },
+        "verifiedCertIds": { "type": "array", "description": "Bounded list of authentic certificate IDs (max 12)" },
+        "clearedLabTitles": { "type": "array", "description": "Bounded list of cleared lab titles (max 24)" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["uid", "enabled", "displayName", "track", "certReadiness", "completedLabs", "domainScores", "verifiedCertIds", "clearedLabTitles", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "User profile with server-governed RBAC role, temp grants, approval status, and enrolled tracks"
+    },
+    "/guardian_links/{linkId}": {
+      "schema": "GuardianLink",
+      "description": "Governed guardian-to-student access mappings and consent tracking"
+    },
+    "/lab_submissions/{submissionId}": {
+      "schema": "LabSubmission",
+      "description": "Lab grading records, terminal logs, and assessment scores"
+    },
+    "/grades/{gradeId}": {
+      "schema": "GradeRecord",
+      "description": "Official published grade records"
+    },
+    "/certificates/{certId}": {
+      "schema": "Certificate",
+      "description": "Issued verifiable completion certificates"
+    },
+    "/equipment_assets/{assetId}": {
+      "schema": "EquipmentAsset",
+      "description": "Physical lab benches and hardware asset tracking"
+    },
+    "/maintenance_logs/{logId}": {
+      "schema": "MaintenanceLog",
+      "description": "Technician repair records and bench maintenance events"
+    },
+    "/cohort_attendance/{attendanceId}": {
+      "schema": "CohortAttendance",
+      "description": "Daily attendance checkpoints and QR check-in records"
+    },
+    "/org_tenants/{tenantId}": {
+      "schema": "OrgTenant",
+      "description": "Training centres and enterprise B2B organization memberships"
+    },
+    "/system_audit_logs/{logId}": {
+      "schema": "SystemAuditLog",
+      "description": "Append-only immutable security and RBAC audit entries"
+    },
+    "/system_alerts/{alertId}": {
+      "schema": "SystemAlert",
+      "description": "Security and operational incident alerts for System Administrators"
+    },
+    "/system_settings/{settingId}": {
+      "schema": "SystemSettings",
+      "description": "Platform security, session, AI, guardian privacy, and retention configuration"
+    },
+    "/site_config/{configId}": {
+      "schema": "SiteConfig",
+      "description": "Bilingual CMS content for the public landing portal"
+    },
+    "/data_requests/{reqId}": {
+      "schema": "DataRequest",
+      "description": "30-day SLA student and guardian data export and erasure requests"
+    },
+    "/ai_usage_logs/{logId}": {
+      "schema": "AiUsageLog",
+      "description": "AI usage telemetry and guardrail logs kept isolated from SMS records"
+    },
+    "/backup_snapshots/{snapId}": {
+      "schema": "BackupSnapshot",
+      "description": "Multi-collection backup metadata and restore verification status"
+    },
+    "/ai_chat_threads/{threadId}": {
+      "schema": "AiChatThread",
+      "description": "User-scoped multi-turn AI chatbot and Socratic tutor conversation threads"
+    },
+    "/hardware_sim_runs/{runId}": {
+      "schema": "HardwareSimRun",
+      "description": "Authenticated 3D hardware maintenance simulation completion records"
+    },
+    "/studio_clips/{clipId}": {
+      "schema": "StudioClip",
+      "description": "Diagram Animator Studio exported WebM clip metadata"
+    },
+    "/quiz_attempts/{attemptId}": {
+      "schema": "QuizAttempt",
+      "description": "User-scoped multi-track quiz and diagnostic assessment attempt records"
+    },
+    "/authored_labs/{labDraftId}": {
+      "schema": "AuthoredLab",
+      "description": "Instructor-authored declarative YAML topology specifications and fault labs"
+    },
+    "/spares_inventory/{spareId}": {
+      "schema": "SpareInventoryItem",
+      "description": "Consumables and passive hardware spare SKU stock records"
+    },
+    "/purchase_orders/{poId}": {
+      "schema": "PurchaseOrder",
+      "description": "Lab replenishment supplier purchase orders"
+    },
+    "/org_seat_actions/{actionId}": {
+      "schema": "OrgSeatAction",
+      "description": "Enterprise organization seat assignment and revocation log"
+    },
+    "/guardian_preferences/{guardianUid}": {
+      "schema": "GuardianPreference",
+      "description": "Guardian or workforce sponsor alert channels and threshold preferences"
+    },
+    "/lesson_notes/{noteId}": {
+      "schema": "LessonNote",
+      "description": "Learner personal lesson study notes and completion tracking"
+    },
+    "/ai_escalations/{escalationId}": {
+      "schema": "AiEscalationTicket",
+      "description": "Learner Q&A escalation tickets routed for SME instructor response"
+    },
+    "/catalog_courses/{courseId}": {
+      "schema": "CatalogCourse",
+      "description": "Publicly readable bilingual certification courses and attached authored labs"
+    },
+    "/notifications/{notifId}": {
+      "schema": "UserNotification",
+      "description": "Recipient-scoped real-time notifications for cross-role alerts and issued credentials"
+    },
+    "/cohorts/{cohortId}": {
+      "schema": "Cohort",
+      "description": "Training cohorts with assigned learners, instructor lead, track binding, and readiness metrics"
+    },
+    "/exam_sessions/{sessionId}": {
+      "schema": "ExamSession",
+      "description": "Server-authoritative timed CCNA / CompTIA A+ certification exam sessions"
+    },
+    "/org_invites/{inviteId}": {
+      "schema": "OrgInvite",
+      "description": "B2B organization seat invitations claimable by matched student accounts"
+    },
+    "/org_invoices/{invoiceId}": {
+      "schema": "OrgInvoice",
+      "description": "Itemized organization seat billing statements"
+    },
+    "/lab_reservations/{reservationId}": {
+      "schema": "LabReservation",
+      "description": "Conflict-free lab bench scheduling slots"
+    },
+    "/study_plans/{planId}": {
+      "schema": "StudyPlan",
+      "description": "Learner adaptive AI remediation study plans"
+    },
+    "/study_milestones/{milestoneId}": {
+      "schema": "StudyMilestone",
+      "description": "Learner target certification exam and skill milestone dates"
+    },
+    "/flashcards/{cardId}": {
+      "schema": "Flashcard",
+      "description": "Learner spaced-repetition SM-2 flashcard items"
+    },
+    "/attendance_sessions/{sessionId}": {
+      "schema": "AttendanceSession",
+      "description": "Live instructor and lab-tech QR check-in sessions"
+    },
+    "/alert_dispatches/{dispatchId}": {
+      "schema": "AlertDispatch",
+      "description": "Auditable guardian and sponsor early-warning alert dispatch records"
+    },
+    "/public_portfolios/{uid}": {
+      "schema": "PublicPortfolio",
+      "description": "Opt-in sanitized public competency portfolios with zero PII"
+    }
+  }
+}

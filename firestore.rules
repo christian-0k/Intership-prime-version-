@@ -1,0 +1,1772 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default deny all access
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Security primitives & claim-based identity helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function tokenRole() {
+      return isSignedIn() && request.auth.token.keys().hasAny(['role'])
+        ? request.auth.token.role
+        : null;
+    }
+
+    function isActiveAccount() {
+      return isSignedIn() &&
+        request.auth.token.keys().hasAny(['status']) &&
+        request.auth.token.status == 'active';
+    }
+
+    function hasRole(r) {
+      return isActiveAccount() && tokenRole() == r;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isRootSystemAdmin() {
+      return isSignedIn() &&
+        request.auth.token.keys().hasAll(['email', 'email_verified']) &&
+        request.auth.token.email_verified == true &&
+        request.auth.token.email == 'christiansiabenankam@gmail.com';
+    }
+
+    function isSystemAdmin() {
+      return hasRole('system_admin') || isRootSystemAdmin();
+    }
+
+    function isAdmin() {
+      return hasRole('admin') || isSystemAdmin();
+    }
+
+    function isManager() {
+      return hasRole('manager') || isSystemAdmin();
+    }
+
+    function isInstructor() {
+      return hasRole('instructor') || isAdmin();
+    }
+
+    function isLabTech() {
+      return hasRole('lab_tech') || hasRole('instructor') || isAdmin();
+    }
+
+    function isOrgManager() {
+      return hasRole('org_manager') || hasRole('manager') || isAdmin();
+    }
+
+    function isGuardian() {
+      return hasRole('guardian');
+    }
+
+    function isLinkedStudent(studentId) {
+      return isGuardian() &&
+        request.auth.token.keys().hasAny(['linkedStudentIds']) &&
+        request.auth.token.linkedStudentIds is list &&
+        studentId in request.auth.token.linkedStudentIds;
+    }
+
+    // User validation helpers (forbid non-admin client role/status assignment or escalation)
+    function isValidPendingUserCreate(data) {
+      return data.keys().hasAll(['id', 'status', 'createdAt']) &&
+        data.keys().hasOnly([
+          'id', 'email', 'phoneNumber', 'displayName', 'photoURL',
+          'role', 'status', 'enrolledTrack', 'preferredLanguage',
+          'linkedStudentIds', 'completedLabs', 'totalLabs', 'certReadiness',
+          'smsAlertsEnabled', 'twoFactorPreference',
+          'createdAt', 'lastLoginAt'
+        ]) &&
+        data.id is string && data.id == request.auth.uid &&
+        data.role == null &&
+        data.status == 'pending' &&
+        (!data.keys().hasAny(['linkedStudentIds']) || (data.linkedStudentIds is list && data.linkedStudentIds.size() == 0)) &&
+        (!data.keys().hasAny(['completedLabs']) || data.completedLabs == 0) &&
+        (!data.keys().hasAny(['certReadiness']) || data.certReadiness == 0) &&
+        (!data.keys().hasAny(['smsAlertsEnabled']) || data.smsAlertsEnabled is bool) &&
+        (!data.keys().hasAny(['twoFactorPreference']) || data.twoFactorPreference is bool) &&
+        data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidUserSelfUpdate(data) {
+      return data.id == existing().id &&
+        data.role == existing().role &&
+        data.status == existing().status &&
+        (!data.keys().hasAny(['linkedStudentIds']) || data.linkedStudentIds == existing().linkedStudentIds) &&
+        (!data.keys().hasAny(['completedLabs']) || data.completedLabs == existing().completedLabs) &&
+        (!data.keys().hasAny(['certReadiness']) || data.certReadiness == existing().certReadiness) &&
+        (!data.keys().hasAny(['approvedBy']) || data.approvedBy == existing().approvedBy) &&
+        (!data.keys().hasAny(['roleExpiresAt']) || data.roleExpiresAt == existing().roleExpiresAt) &&
+        (!data.keys().hasAny(['fallbackRole']) || data.fallbackRole == existing().fallbackRole) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'photoURL', 'enrolledTrack', 'preferredLanguage',
+          'smsAlertsEnabled', 'twoFactorPreference', 'lastLoginAt'
+        ]) &&
+        (!data.keys().hasAny(['displayName']) || (data.displayName is string && data.displayName.size() <= 120)) &&
+        (!data.keys().hasAny(['enrolledTrack']) || data.enrolledTrack in ['maintenance', 'networking', 'dual', 'none']) &&
+        (!data.keys().hasAny(['preferredLanguage']) || data.preferredLanguage in ['en', 'fr']) &&
+        (!data.keys().hasAny(['smsAlertsEnabled']) || data.smsAlertsEnabled is bool) &&
+        (!data.keys().hasAny(['twoFactorPreference']) || data.twoFactorPreference is bool);
+    }
+
+    function isValidRootAdminSelfCreate(data) {
+      return isRootSystemAdmin() &&
+        data.keys().hasAll(['id', 'email', 'role', 'status', 'createdAt']) &&
+        data.keys().hasOnly([
+          'id', 'email', 'phoneNumber', 'displayName', 'photoURL',
+          'role', 'status', 'enrolledTrack', 'preferredLanguage',
+          'linkedStudentIds', 'completedLabs', 'totalLabs', 'certReadiness',
+          'smsAlertsEnabled', 'twoFactorPreference',
+          'approvedBy', 'createdAt', 'lastLoginAt'
+        ]) &&
+        data.id is string && data.id == request.auth.uid &&
+        data.email is string && data.email == 'christiansiabenankam@gmail.com' &&
+        data.role == 'system_admin' &&
+        data.status == 'active' &&
+        (!data.keys().hasAny(['linkedStudentIds']) || (data.linkedStudentIds is list && data.linkedStudentIds.size() == 0)) &&
+        (!data.keys().hasAny(['displayName']) || (data.displayName is string && data.displayName.size() <= 120)) &&
+        (!data.keys().hasAny(['enrolledTrack']) || data.enrolledTrack in ['maintenance', 'networking', 'dual', 'none']) &&
+        (!data.keys().hasAny(['preferredLanguage']) || data.preferredLanguage in ['en', 'fr']) &&
+        (!data.keys().hasAny(['smsAlertsEnabled']) || data.smsAlertsEnabled is bool) &&
+        (!data.keys().hasAny(['twoFactorPreference']) || data.twoFactorPreference is bool) &&
+        (!data.keys().hasAny(['approvedBy']) || (data.approvedBy is string && data.approvedBy.size() <= 64)) &&
+        data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidRootAdminSelfUpdate(data) {
+      return isRootSystemAdmin() &&
+        data.keys().hasAll(['id', 'email', 'role', 'status', 'createdAt']) &&
+        data.keys().hasOnly([
+          'id', 'email', 'phoneNumber', 'displayName', 'photoURL',
+          'role', 'status', 'enrolledTrack', 'preferredLanguage',
+          'linkedStudentIds', 'completedLabs', 'totalLabs', 'certReadiness',
+          'smsAlertsEnabled', 'twoFactorPreference',
+          'approvedBy', 'createdAt', 'lastLoginAt'
+        ]) &&
+        data.id == existing().id &&
+        data.email is string && data.email == 'christiansiabenankam@gmail.com' &&
+        data.role == 'system_admin' &&
+        data.status == 'active' &&
+        data.createdAt == existing().createdAt &&
+        (!data.keys().hasAny(['displayName']) || (data.displayName is string && data.displayName.size() <= 120)) &&
+        (!data.keys().hasAny(['enrolledTrack']) || data.enrolledTrack in ['maintenance', 'networking', 'dual', 'none']) &&
+        (!data.keys().hasAny(['preferredLanguage']) || data.preferredLanguage in ['en', 'fr']) &&
+        (!data.keys().hasAny(['smsAlertsEnabled']) || data.smsAlertsEnabled is bool) &&
+        (!data.keys().hasAny(['twoFactorPreference']) || data.twoFactorPreference is bool) &&
+        (!data.keys().hasAny(['approvedBy']) || (data.approvedBy is string && data.approvedBy.size() <= 64));
+    }
+
+    function isValidAdminManagedUser(data) {
+      return data.keys().hasAll(['id', 'status', 'createdAt']) &&
+        data.keys().hasOnly([
+          'id', 'email', 'phoneNumber', 'displayName', 'photoURL',
+          'role', 'status', 'enrolledTrack', 'preferredLanguage', 'orgName', 'cohortId',
+          'linkedStudentIds', 'completedLabs', 'totalLabs', 'certReadiness',
+          'approvedBy', 'approvedAt', 'roleExpiresAt', 'fallbackRole',
+          'tempGrantReason', 'guardianRecoveryRequestedAt', 'twoFactorVerified',
+          'smsAlertsEnabled', 'twoFactorPreference',
+          'createdAt', 'lastLoginAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.status in ['pending', 'active', 'suspended'] &&
+        (data.role == null || data.role in ['student', 'instructor', 'lab_tech', 'org_manager', 'manager', 'guardian', 'admin', 'system_admin']) &&
+        (!data.keys().hasAny(['email']) || (data.email is string && data.email.size() <= 160)) &&
+        (!data.keys().hasAny(['displayName']) || (data.displayName is string && data.displayName.size() <= 120)) &&
+        (!data.keys().hasAny(['enrolledTrack']) || data.enrolledTrack in ['maintenance', 'networking', 'dual', 'none']) &&
+        (!data.keys().hasAny(['preferredLanguage']) || data.preferredLanguage in ['en', 'fr']) &&
+        (!data.keys().hasAny(['cohortId']) || (data.cohortId is string && data.cohortId.size() <= 128)) &&
+        (!data.keys().hasAny(['linkedStudentIds']) || (data.linkedStudentIds is list && data.linkedStudentIds.size() <= 10)) &&
+        (!data.keys().hasAny(['tempGrantReason']) || (data.tempGrantReason is string && data.tempGrantReason.size() <= 300)) &&
+        (!data.keys().hasAny(['smsAlertsEnabled']) || data.smsAlertsEnabled is bool) &&
+        (!data.keys().hasAny(['twoFactorPreference']) || data.twoFactorPreference is bool) &&
+        data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (
+        isOwner(userId) ||
+        isAdmin() ||
+        isManager() ||
+        (isInstructor() && existing().role == 'student') ||
+        (isOrgManager() && existing().role in ['student', 'lab_tech']) ||
+        isLinkedStudent(userId)
+      );
+      allow list: if isAdmin() ||
+        isManager() ||
+        (isInstructor() && resource.data.role == 'student') ||
+        (isOrgManager() && resource.data.role in ['student', 'lab_tech']);
+      allow create: if isValidId(userId) && (
+        (isOwner(userId) && (isValidPendingUserCreate(incoming()) || isValidRootAdminSelfCreate(incoming()))) ||
+        (isSystemAdmin() && incoming().id == userId && isValidAdminManagedUser(incoming()))
+      );
+      allow update: if isValidId(userId) && (
+        (isOwner(userId) && (isValidUserSelfUpdate(incoming()) || isValidRootAdminSelfUpdate(incoming()))) ||
+        (isSystemAdmin() && !isOwner(userId) && incoming().id == existing().id && incoming().createdAt == existing().createdAt && isValidAdminManagedUser(incoming()))
+      );
+      allow delete: if isSystemAdmin() &&
+        !isOwner(userId) &&
+        isValidId(userId) &&
+        existing().role != 'system_admin';
+    }
+
+    // Guardian links (System Admin governed CRUD + student consent toggle + owner/admin/manager reads)
+    function isValidGuardianLink(data) {
+      return data.keys().hasAll(['id', 'guardianId', 'studentId', 'consentStatus', 'createdBy', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'guardianId', 'studentId', 'relationship', 'consentStatus', 'createdBy', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.guardianId) &&
+        isValidId(data.studentId) &&
+        data.consentStatus in ['granted', 'pending', 'revoked'] &&
+        (!data.keys().hasAny(['relationship']) || (data.relationship is string && data.relationship.size() <= 64)) &&
+        data.createdBy is string && data.createdBy.size() <= 128 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        (!data.keys().hasAny(['updatedAt']) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    match /guardian_links/{linkId} {
+      allow get: if isSignedIn() && isValidId(linkId) && (
+        existing().guardianId == request.auth.uid ||
+        existing().studentId == request.auth.uid ||
+        isAdmin() ||
+        isManager()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.guardianId == request.auth.uid ||
+        resource.data.studentId == request.auth.uid ||
+        isAdmin() ||
+        isManager()
+      );
+      allow create: if isSystemAdmin() && isValidId(linkId) && isValidGuardianLink(incoming());
+      allow update: if isValidId(linkId) && isValidGuardianLink(incoming()) && (
+        isSystemAdmin() ||
+        (isSignedIn() &&
+          existing().studentId == request.auth.uid &&
+          incoming().id == existing().id &&
+          incoming().guardianId == existing().guardianId &&
+          incoming().studentId == existing().studentId &&
+          incoming().createdBy == existing().createdBy &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().consentStatus in ['granted', 'revoked'] &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['consentStatus', 'updatedAt']))
+      );
+      allow delete: if isSystemAdmin() && isValidId(linkId);
+    }
+
+    // Lab submissions (owners list only their own; official 'graded' writes require System Admin)
+    function isValidLabSubmission(data) {
+      return data.keys().hasAll(['id', 'studentId', 'labId', 'status']) &&
+        data.keys().hasOnly([
+          'id', 'studentId', 'studentName', 'labId', 'labTitle',
+          'score', 'maxScore', 'status', 'completedAt', 'contentVersion',
+          'deviceId', 'syncStatus', 'faultInjected', 'reviewerNote',
+          'reviewedBy', 'reviewedAt', 'verifiedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.studentId) &&
+        isValidId(data.labId) &&
+        data.status in ['in_progress', 'submitted', 'graded', 'flagged'] &&
+        (!data.keys().hasAny(['labTitle']) || (data.labTitle is string && data.labTitle.size() <= 200)) &&
+        (!data.keys().hasAny(['studentName']) || (data.studentName is string && data.studentName.size() <= 120)) &&
+        (!data.keys().hasAny(['faultInjected']) || (data.faultInjected is string && data.faultInjected.size() <= 160)) &&
+        (!data.keys().hasAny(['reviewerNote']) || (data.reviewerNote is string && data.reviewerNote.size() <= 500)) &&
+        (!data.keys().hasAny(['reviewedBy']) || (data.reviewedBy is string && data.reviewedBy.size() <= 128)) &&
+        (!data.keys().hasAny(['reviewedAt']) || (data.reviewedAt is string && data.reviewedAt.size() <= 64));
+    }
+
+    match /lab_submissions/{submissionId} {
+      allow get: if isSignedIn() && isValidId(submissionId) && (
+        existing().studentId == request.auth.uid ||
+        isInstructor() ||
+        isOrgManager() ||
+        isManager() ||
+        isAdmin() ||
+        isLinkedStudent(existing().studentId)
+      );
+      allow list: if isSignedIn() && (
+        resource.data.studentId == request.auth.uid ||
+        isInstructor() ||
+        isOrgManager() ||
+        isManager() ||
+        isAdmin() ||
+        isLinkedStudent(resource.data.studentId)
+      );
+      allow create: if isValidId(submissionId) && isValidLabSubmission(incoming()) && (
+        (hasRole('student') && incoming().studentId == request.auth.uid && incoming().status in ['in_progress', 'submitted']) ||
+        isSystemAdmin()
+      );
+      allow update: if isValidId(submissionId) && isValidLabSubmission(incoming()) && (
+        (hasRole('student') &&
+          existing().studentId == request.auth.uid &&
+          existing().status == 'in_progress' &&
+          incoming().studentId == existing().studentId &&
+          incoming().status in ['in_progress', 'submitted']) ||
+        (isInstructor() &&
+          incoming().studentId == existing().studentId &&
+          incoming().status != 'graded') ||
+        isSystemAdmin()
+      );
+      allow delete: if isSystemAdmin() && isValidId(submissionId);
+    }
+
+    // Official grades (System Admin governed CRUD; read-only for owner/staff/linked guardian)
+    function isValidGradeRecord(data) {
+      return data.keys().hasAll(['id', 'studentId', 'courseId', 'score', 'publishedAt', 'publishedBy']) &&
+        data.keys().hasOnly([
+          'id', 'studentId', 'studentName', 'courseId', 'score', 'letterGrade',
+          'attemptId', 'syncedFromOffline', 'overrideReason', 'publishedAt', 'publishedBy'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.studentId) &&
+        data.courseId is string && data.courseId.size() <= 128 &&
+        data.score is number && data.score >= 0 && data.score <= 100 &&
+        data.publishedAt is string && data.publishedAt.size() <= 64 &&
+        data.publishedBy is string && data.publishedBy.size() <= 128 &&
+        (!data.keys().hasAny(['overrideReason']) || (data.overrideReason is string && data.overrideReason.size() <= 300));
+    }
+
+    match /grades/{gradeId} {
+      allow get: if isSignedIn() && isValidId(gradeId) && (
+        existing().studentId == request.auth.uid ||
+        isInstructor() ||
+        isOrgManager() ||
+        isManager() ||
+        isAdmin() ||
+        isLinkedStudent(existing().studentId)
+      );
+      allow list: if isSignedIn() && (
+        resource.data.studentId == request.auth.uid ||
+        isInstructor() ||
+        isOrgManager() ||
+        isManager() ||
+        isAdmin() ||
+        isLinkedStudent(resource.data.studentId)
+      );
+      allow create, update: if isSystemAdmin() && isValidId(gradeId) && isValidGradeRecord(incoming());
+      allow delete: if isSystemAdmin() && isValidId(gradeId);
+    }
+
+    // Certificates (public get by ID/hash; System Admin CRUD)
+    function isValidCertificate(data) {
+      return data.keys().hasAll(['id', 'hash', 'studentId', 'studentName', 'trackTitle', 'status', 'issuedDate']) &&
+        data.keys().hasOnly([
+          'id', 'hash', 'studentId', 'studentName', 'trackTitle', 'certAuthority',
+          'merkleRoot', 'passScore', 'status', 'revocationReason', 'issuedDate'
+        ]) &&
+        isValidId(data.id) &&
+        data.hash is string && data.hash.size() >= 8 && data.hash.size() <= 128 &&
+        isValidId(data.studentId) &&
+        data.studentName is string && data.studentName.size() <= 120 &&
+        data.trackTitle is string && data.trackTitle.size() <= 200 &&
+        data.status in ['AUTHENTIC', 'REVOKED'] &&
+        data.issuedDate is string && data.issuedDate.size() <= 64 &&
+        (!data.keys().hasAny(['revocationReason']) || (data.revocationReason is string && data.revocationReason.size() <= 300));
+    }
+
+    match /certificates/{certId} {
+      allow get: if isValidId(certId);
+      allow list: if isSignedIn() && (
+        resource.data.studentId == request.auth.uid ||
+        isInstructor() ||
+        isOrgManager() ||
+        isAdmin() ||
+        isManager() ||
+        isLinkedStudent(resource.data.studentId)
+      );
+      allow create, update: if isSystemAdmin() && isValidId(certId) && isValidCertificate(incoming());
+      allow delete: if isSystemAdmin() && isValidId(certId);
+    }
+
+    // Attendance records (supports Instructor/Admin manual & verified student QR check-in)
+    function isValidAttendance(data) {
+      return data.keys().hasAll(['id', 'studentId', 'date', 'status']) &&
+        data.keys().hasOnly([
+          'id', 'studentId', 'studentName', 'cohortId', 'date', 'status', 'checkInMethod', 'sessionId'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.studentId) &&
+        (!data.keys().hasAny(['studentName']) || (data.studentName is string && data.studentName.size() <= 120)) &&
+        (!data.keys().hasAny(['cohortId']) || (data.cohortId is string && data.cohortId.size() <= 128)) &&
+        data.date is string && data.date.size() <= 32 &&
+        data.status in ['present', 'late', 'excused', 'absent'] &&
+        (!data.keys().hasAny(['checkInMethod']) || data.checkInMethod in ['qr_scanner', 'manual_override', 'terminal_session']) &&
+        (!data.keys().hasAny(['sessionId']) || isValidId(data.sessionId));
+    }
+
+    function isActiveQrSession(sessionId) {
+      return isValidId(sessionId) &&
+        exists(/databases/$(database)/documents/attendance_sessions/$(sessionId)) &&
+        get(/databases/$(database)/documents/attendance_sessions/$(sessionId)).data.active == true;
+    }
+
+    match /cohort_attendance/{attendanceId} {
+      allow get: if isSignedIn() && isValidId(attendanceId) && (
+        existing().studentId == request.auth.uid ||
+        isInstructor() ||
+        isLabTech() ||
+        isManager() ||
+        isAdmin() ||
+        isLinkedStudent(existing().studentId)
+      );
+      allow list: if isSignedIn() && (
+        resource.data.studentId == request.auth.uid ||
+        isInstructor() ||
+        isLabTech() ||
+        isManager() ||
+        isAdmin() ||
+        isLinkedStudent(resource.data.studentId)
+      );
+      allow create: if isValidId(attendanceId) &&
+        incoming().id == attendanceId &&
+        isValidAttendance(incoming()) && (
+          isInstructor() ||
+          isLabTech() ||
+          isAdmin() ||
+          (hasRole('student') &&
+            incoming().studentId == request.auth.uid &&
+            incoming().checkInMethod == 'qr_scanner' &&
+            incoming().status in ['present', 'late'] &&
+            incoming().keys().hasAll(['sessionId']) &&
+            isActiveQrSession(incoming().sessionId))
+        );
+      allow update: if (isInstructor() || isLabTech() || isAdmin()) &&
+        isValidId(attendanceId) &&
+        incoming().id == existing().id &&
+        isValidAttendance(incoming());
+      allow delete: if isAdmin() && isValidId(attendanceId);
+    }
+
+    // Equipment assets (Lab-Ops — includes isAdmin() read parity)
+    function isValidEquipmentAsset(data) {
+      return data.keys().hasAll(['id', 'assetTag', 'name', 'category', 'status']) &&
+        data.keys().hasOnly([
+          'id', 'assetTag', 'name', 'category', 'model', 'bay', 'rack',
+          'assignedStudent', 'pduLoadKw', 'tempC', 'equipment',
+          'status', 'healthPercent', 'updatedBy', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.assetTag is string && data.assetTag.size() <= 64 &&
+        data.name is string && data.name.size() <= 160 &&
+        data.category in ['Router', 'Switch', 'Server', 'Workstation', 'Test Equipment', 'Cabling'] &&
+        data.status in ['online', 'faulty', 'maintenance', 'standby'] &&
+        (!data.keys().hasAny(['bay']) || (data.bay is string && data.bay.size() <= 64)) &&
+        (!data.keys().hasAny(['rack']) || (data.rack is string && data.rack.size() <= 64)) &&
+        (!data.keys().hasAny(['model']) || (data.model is string && data.model.size() <= 120)) &&
+        (!data.keys().hasAny(['assignedStudent']) || (data.assignedStudent is string && data.assignedStudent.size() <= 120)) &&
+        (!data.keys().hasAny(['pduLoadKw']) || (data.pduLoadKw is number && data.pduLoadKw >= 0 && data.pduLoadKw <= 100)) &&
+        (!data.keys().hasAny(['tempC']) || (data.tempC is number && data.tempC >= 0 && data.tempC <= 120)) &&
+        (!data.keys().hasAny(['healthPercent']) || (data.healthPercent is number && data.healthPercent >= 0 && data.healthPercent <= 100)) &&
+        (!data.keys().hasAny(['equipment']) || (data.equipment is list && data.equipment.size() <= 16 && (data.equipment.size() == 0 || data.equipment[0] is string))) &&
+        (!data.keys().hasAny(['updatedBy']) || (data.updatedBy is string && data.updatedBy.size() <= 128)) &&
+        (!data.keys().hasAny(['updatedAt']) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    match /equipment_assets/{assetId} {
+      allow read: if isSignedIn() && (isLabTech() || isInstructor() || isManager() || isAdmin());
+      allow create, update: if (isLabTech() || isAdmin()) &&
+        isValidId(assetId) &&
+        incoming().id == assetId &&
+        isValidEquipmentAsset(incoming());
+      allow delete: if isAdmin() && isValidId(assetId);
+    }
+
+    // Maintenance logs
+    function isValidMaintenanceLog(data) {
+      return data.keys().hasAll(['id', 'assetId', 'title', 'severity', 'status']) &&
+        data.keys().hasOnly([
+          'id', 'assetId', 'assetTag', 'title', 'severity', 'technicianId',
+          'status', 'notes', 'cost', 'sparesUsed', 'createdAt', 'updatedBy', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.assetId) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        data.severity in ['critical', 'high', 'medium', 'low'] &&
+        data.status in ['open', 'investigating', 'resolved'] &&
+        (!data.keys().hasAny(['assetTag']) || (data.assetTag is string && data.assetTag.size() <= 64)) &&
+        (!data.keys().hasAny(['technicianId']) || (data.technicianId is string && data.technicianId.size() <= 128)) &&
+        (!data.keys().hasAny(['notes']) || (data.notes is string && data.notes.size() <= 500)) &&
+        (!data.keys().hasAny(['cost']) || (data.cost is number && data.cost >= 0)) &&
+        (!data.keys().hasAny(['sparesUsed']) || (data.sparesUsed is list && data.sparesUsed.size() <= 16)) &&
+        (!data.keys().hasAny(['createdAt']) || (data.createdAt is string && data.createdAt.size() <= 64)) &&
+        (!data.keys().hasAny(['updatedBy']) || (data.updatedBy is string && data.updatedBy.size() <= 128)) &&
+        (!data.keys().hasAny(['updatedAt']) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    match /maintenance_logs/{logId} {
+      allow read: if isSignedIn() && (isLabTech() || isInstructor() || isManager() || isAdmin());
+      allow create, update: if (isLabTech() || isAdmin()) &&
+        isValidId(logId) &&
+        incoming().id == logId &&
+        isValidMaintenanceLog(incoming());
+      allow delete: if isAdmin() && isValidId(logId);
+    }
+
+    // Enterprise Org tenants & Training Centres
+    function isValidOrgTenant(data) {
+      return data.keys().hasAll(['id', 'name', 'slug', 'seatsAllocated', 'status']) &&
+        isValidId(data.id) &&
+        data.name is string && data.name.size() > 0 && data.name.size() <= 160 &&
+        data.slug is string && data.slug.size() > 0 && data.slug.size() <= 128 &&
+        data.seatsAllocated is number && data.seatsAllocated >= 0 &&
+        data.status in ['active', 'suspended'] &&
+        (!data.keys().hasAny(['aiEnabled']) || data.aiEnabled is bool);
+    }
+
+    match /org_tenants/{tenantId} {
+      allow read: if isOrgManager() || isManager() || isAdmin();
+      allow create, update: if isSystemAdmin() && isValidId(tenantId) && isValidOrgTenant(incoming());
+      allow delete: if isSystemAdmin() && isValidId(tenantId);
+    }
+
+    // System audit logs (strictly append-only: Update and Delete are ALWAYS false per FR-13.8)
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['id', 'timestamp', 'actorUid', 'actor', 'actorRole', 'action', 'target', 'status', 'merkleHash']) &&
+        isValidId(data.id) &&
+        data.timestamp is string && data.timestamp.size() <= 64 &&
+        data.actorUid is string && data.actorUid.size() <= 128 &&
+        data.actor is string && data.actor.size() <= 160 &&
+        data.actorRole is string && data.actorRole.size() <= 32 &&
+        data.action is string && data.action.size() <= 64 &&
+        data.target is string && data.target.size() <= 160 &&
+        data.status in ['SUCCESS', 'WARN', 'DENIED', 'FAIL'] &&
+        data.merkleHash is string && data.merkleHash.size() >= 8 && data.merkleHash.size() <= 128;
+    }
+
+    match /system_audit_logs/{logId} {
+      allow read: if isSystemAdmin() || isManager() || isAdmin();
+      allow create: if isRootSystemAdmin() && isValidId(logId) && isValidAuditLog(incoming());
+      allow update, delete: if false;
+    }
+
+    // Security Alerts CRUD (FR-13.10)
+    function isValidSystemAlert(data) {
+      return data.keys().hasAll(['id', 'severity', 'category', 'title', 'status', 'createdAt']) &&
+        isValidId(data.id) &&
+        data.severity in ['critical', 'high', 'medium', 'low'] &&
+        data.category is string && data.category.size() <= 64 &&
+        data.title is string && data.title.size() <= 160 &&
+        data.status in ['open', 'acknowledged', 'resolved'] &&
+        data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    match /system_alerts/{alertId} {
+      allow read: if isSystemAdmin() || isAdmin() || isManager();
+      allow create, update: if isSystemAdmin() && isValidId(alertId) && isValidSystemAlert(incoming());
+      allow delete: if isSystemAdmin() && isValidId(alertId);
+    }
+
+    // Platform Security, Session, AI, Guardian Privacy & Retention Settings
+    function isValidSystemSettings(data) {
+      return data.keys().hasAll(['id', 'sessionTimeoutMinutes', 'maintenanceMode', 'aiTutorEnabled', 'liveChatbotEnabled', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.sessionTimeoutMinutes is number && data.sessionTimeoutMinutes >= 5 && data.sessionTimeoutMinutes <= 1440 &&
+        data.maintenanceMode is bool &&
+        data.aiTutorEnabled is bool &&
+        data.liveChatbotEnabled is bool &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    match /system_settings/{settingId} {
+      allow get: if isValidId(settingId);
+      allow list: if isSystemAdmin() || isAdmin() || isManager();
+      allow create, update: if isSystemAdmin() && isValidId(settingId) && isValidSystemSettings(incoming());
+      allow delete: if isSystemAdmin() && isValidId(settingId);
+    }
+
+    // Public Bilingual Landing CMS
+    function isValidSiteConfig(data) {
+      return data.keys().hasAll(['id', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    match /site_config/{configId} {
+      allow get: if isValidId(configId);
+      allow list: if isSystemAdmin() || isAdmin() || isManager();
+      allow create, update: if isSystemAdmin() && isValidId(configId) && isValidSiteConfig(incoming());
+      allow delete: if isSystemAdmin() && isValidId(configId);
+    }
+
+    // 30-Day SLA Privacy & Data Subject Requests
+    function isValidDataRequest(data) {
+      return data.keys().hasAll(['id', 'subjectUid', 'requestType', 'status', 'requestedAt', 'slaDueAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.subjectUid) &&
+        data.requestType in ['export', 'erasure'] &&
+        data.status in ['pending', 'in_review', 'fulfilled', 'rejected'] &&
+        data.requestedAt is string && data.requestedAt.size() <= 64 &&
+        data.slaDueAt is string && data.slaDueAt.size() <= 64;
+    }
+
+    match /data_requests/{reqId} {
+      allow get: if isSignedIn() && isValidId(reqId) && (
+        existing().subjectUid == request.auth.uid ||
+        isSystemAdmin() ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.subjectUid == request.auth.uid ||
+        isSystemAdmin() ||
+        isAdmin()
+      );
+      allow create: if isSignedIn() && isValidId(reqId) && isValidDataRequest(incoming()) && (
+        incoming().subjectUid == request.auth.uid ||
+        isSystemAdmin()
+      );
+      allow update: if isSystemAdmin() && isValidId(reqId) && isValidDataRequest(incoming());
+      allow delete: if isSystemAdmin() && isValidId(reqId);
+    }
+
+    // AI Usage Telemetry & Guardrail Logs (separated from SMS records)
+    function isValidAiUsageLog(data) {
+      return data.keys().hasAll(['id', 'timestamp', 'surface', 'status']) &&
+        isValidId(data.id) &&
+        data.timestamp is string && data.timestamp.size() <= 64 &&
+        data.surface in [
+          'tutor_chat', 'tutor_cli', 'tutor_multimodal', 'tutor_voice', 'live_chatbot',
+          'tutor_study_plan', 'tutor_flashcards', 'instructor_ai_author'
+        ] &&
+        data.status in ['ok', 'guardrail_refusal', 'disabled_by_policy', 'rate_limited', 'error'];
+    }
+
+    match /ai_usage_logs/{logId} {
+      allow read: if isSystemAdmin() || isAdmin() || isManager();
+      allow create: if isSystemAdmin() && isValidId(logId) && isValidAiUsageLog(incoming());
+      allow update: if false;
+      allow delete: if isSystemAdmin() && isValidId(logId);
+    }
+
+    // Backup Snapshot Registry & Restore Verification History
+    function isValidBackupSnapshot(data) {
+      return data.keys().hasAll(['id', 'createdAt', 'createdBy', 'checksum', 'totalRecords', 'status']) &&
+        isValidId(data.id) &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.createdBy is string && data.createdBy.size() <= 160 &&
+        data.checksum is string && data.checksum.size() <= 128 &&
+        data.totalRecords is number && data.totalRecords >= 0 &&
+        data.status in ['created', 'verified', 'restored'];
+    }
+
+    match /backup_snapshots/{snapId} {
+      allow read: if isSystemAdmin() || isManager();
+      allow create, update: if isSystemAdmin() && isValidId(snapId) && isValidBackupSnapshot(incoming());
+      allow delete: if isSystemAdmin() && isValidId(snapId);
+    }
+
+    // User-scoped Multi-Turn AI Chat Threads (Copilot & Socratic Tutor)
+    function isValidAiChatThread(data) {
+      return data.keys().hasAll(['id', 'userId', 'surface', 'title', 'modelPreference', 'messages', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'surface', 'title', 'modelPreference',
+          'lastModelUsed', 'messages', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.userId) &&
+        data.surface in ['tutor', 'copilot'] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+        data.modelPreference in ['auto', 'hydrogen', 'flash_lite'] &&
+        (!data.keys().hasAny(['lastModelUsed']) || (data.lastModelUsed is string && data.lastModelUsed.size() <= 64)) &&
+        data.messages is list && data.messages.size() <= 40 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    match /ai_chat_threads/{threadId} {
+      allow get: if isSignedIn() && isValidId(threadId) && (
+        existing().userId == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isSignedIn() &&
+        isValidId(threadId) &&
+        incoming().id == threadId &&
+        incoming().userId == request.auth.uid &&
+        isValidAiChatThread(incoming());
+      allow update: if isSignedIn() &&
+        isValidId(threadId) &&
+        isValidAiChatThread(incoming()) &&
+        existing().userId == request.auth.uid &&
+        incoming().id == existing().id &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'modelPreference', 'lastModelUsed', 'messages', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(threadId) && (
+        existing().userId == request.auth.uid ||
+        isSystemAdmin()
+      );
+    }
+
+    // Authenticated 3D Hardware Maintenance Simulation Runs
+    function isValidHardwareSimRun(data) {
+      return data.keys().hasAll(['id', 'userId', 'assembly', 'scenarioId', 'mode', 'score', 'maxScore', 'passed', 'stepsCompleted', 'completedAt']) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'assembly', 'scenarioId', 'mode',
+          'score', 'maxScore', 'passed', 'stepsCompleted', 'notes',
+          'verifiedByServer', 'submissionId', 'stepsLog', 'completedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.userId) &&
+        data.assembly in ['atx_bench', 'catalyst_switch', 'network_rack'] &&
+        isValidId(data.scenarioId) &&
+        data.mode in ['guided_challenge', 'sandbox'] &&
+        data.score is number && data.score >= 0 && data.score <= 100 &&
+        data.maxScore is number && data.maxScore >= 1 && data.maxScore <= 100 &&
+        data.passed is bool &&
+        data.stepsCompleted is list && data.stepsCompleted.size() <= 12 &&
+        (!data.keys().hasAny(['notes']) || (data.notes is string && data.notes.size() <= 500)) &&
+        (!data.keys().hasAny(['verifiedByServer']) || data.verifiedByServer is bool) &&
+        (!data.keys().hasAny(['submissionId']) || (data.submissionId is string && data.submissionId.size() <= 128)) &&
+        (!data.keys().hasAny(['stepsLog']) || (data.stepsLog is list && data.stepsLog.size() <= 60)) &&
+        data.completedAt is string && data.completedAt.size() <= 64;
+    }
+
+    match /hardware_sim_runs/{runId} {
+      allow get: if isSignedIn() && isValidId(runId) && (
+        existing().userId == request.auth.uid ||
+        isInstructor() ||
+        isLabTech() ||
+        isManager() ||
+        isAdmin() ||
+        isLinkedStudent(existing().userId)
+      );
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        isInstructor() ||
+        isLabTech() ||
+        isManager() ||
+        isAdmin() ||
+        isLinkedStudent(resource.data.userId)
+      );
+      allow create: if isSignedIn() &&
+        isValidId(runId) &&
+        incoming().id == runId &&
+        incoming().userId == request.auth.uid &&
+        (!incoming().keys().hasAny(['verifiedByServer']) || incoming().verifiedByServer == false) &&
+        isValidHardwareSimRun(incoming());
+      allow update: if false;
+      allow delete: if isSystemAdmin() && isValidId(runId);
+    }
+
+    // Browser Canvas & WebM Diagram Animator Studio Clip Metadata
+    function isValidStudioClip(data) {
+      return data.keys().hasAll(['id', 'userId', 'title', 'preset', 'aspectRatio', 'durationSeconds', 'mimeType', 'createdAt']) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'userRole', 'title', 'prompt',
+          'preset', 'aspectRatio', 'durationSeconds', 'mimeType',
+          'linkedTrack', 'linkedCourseSlug', 'published', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.userId) &&
+        (!data.keys().hasAny(['userRole']) || (data.userRole is string && data.userRole.size() <= 32)) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        (!data.keys().hasAny(['prompt']) || (data.prompt is string && data.prompt.size() <= 500)) &&
+        data.preset in ['packet_flow', 'power_rail', 'thermal_airflow', 'spotlight_pan'] &&
+        data.aspectRatio in ['16:9', '9:16'] &&
+        data.durationSeconds is number && data.durationSeconds >= 2 && data.durationSeconds <= 30 &&
+        data.mimeType in ['video/webm', 'video/mp4'] &&
+        (!data.keys().hasAny(['linkedTrack']) || data.linkedTrack in ['networking', 'maintenance', 'dual']) &&
+        (!data.keys().hasAny(['linkedCourseSlug']) || (data.linkedCourseSlug is string && data.linkedCourseSlug.size() <= 160)) &&
+        (!data.keys().hasAny(['published']) || data.published is bool) &&
+        data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    match /studio_clips/{clipId} {
+      allow get: if isValidId(clipId) && (
+        existing().published == true ||
+        (isSignedIn() && (
+          existing().userId == request.auth.uid ||
+          isInstructor() ||
+          isAdmin()
+        ))
+      );
+      allow list: if resource.data.published == true ||
+        (isSignedIn() && (
+          resource.data.userId == request.auth.uid ||
+          isInstructor() ||
+          isAdmin()
+        ));
+      allow create: if isSignedIn() &&
+        isValidId(clipId) &&
+        incoming().id == clipId &&
+        incoming().userId == request.auth.uid &&
+        isValidStudioClip(incoming()) &&
+        (!incoming().keys().hasAny(['published']) || incoming().published == false || isInstructor() || isAdmin());
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(clipId) && (
+        existing().userId == request.auth.uid ||
+        isSystemAdmin()
+      );
+    }
+
+    // Multi-Track Quiz & Assessment Engine Attempt Records
+    function isValidQuizAttempt(data) {
+      return data.keys().hasAll([
+          'id', 'userId', 'track', 'mode', 'quizTitle',
+          'score', 'maxScore', 'percentage', 'passed',
+          'domainBreakdown', 'durationSeconds', 'completedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'userRole', 'track', 'mode', 'quizTitle',
+          'score', 'maxScore', 'percentage', 'passed',
+          'domainBreakdown', 'durationSeconds', 'verifiedByServer', 'examSessionId', 'completedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.userId) &&
+        (!data.keys().hasAny(['userRole']) || (data.userRole is string && data.userRole.size() <= 32)) &&
+        data.track in ['networking', 'maintenance', 'dual', 'safety'] &&
+        data.mode in ['practice', 'timed'] &&
+        data.quizTitle is string && data.quizTitle.size() >= 1 && data.quizTitle.size() <= 160 &&
+        data.score is number && data.score >= 0 && data.score <= 100 &&
+        data.maxScore is number && data.maxScore >= 1 && data.maxScore <= 100 &&
+        data.percentage is number && data.percentage >= 0 && data.percentage <= 100 &&
+        data.passed is bool &&
+        data.domainBreakdown is list && data.domainBreakdown.size() <= 10 &&
+        (data.domainBreakdown.size() == 0 || data.domainBreakdown[0] is map) &&
+        data.durationSeconds is number && data.durationSeconds >= 0 && data.durationSeconds <= 7200 &&
+        (!data.keys().hasAny(['verifiedByServer']) || data.verifiedByServer is bool) &&
+        (!data.keys().hasAny(['examSessionId']) || (data.examSessionId is string && data.examSessionId.size() <= 128)) &&
+        data.completedAt is string && data.completedAt.size() <= 64;
+    }
+
+    match /quiz_attempts/{attemptId} {
+      allow get: if isSignedIn() && isValidId(attemptId) && (
+        existing().userId == request.auth.uid ||
+        isInstructor() ||
+        isLabTech() ||
+        isOrgManager() ||
+        isManager() ||
+        isAdmin() ||
+        isLinkedStudent(existing().userId)
+      );
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        isInstructor() ||
+        isLabTech() ||
+        isOrgManager() ||
+        isManager() ||
+        isAdmin() ||
+        isLinkedStudent(resource.data.userId)
+      );
+      allow create: if isSignedIn() &&
+        isValidId(attemptId) &&
+        incoming().id == attemptId &&
+        incoming().userId == request.auth.uid &&
+        (!incoming().keys().hasAny(['verifiedByServer']) || incoming().verifiedByServer == false) &&
+        isValidQuizAttempt(incoming());
+      allow update: if false;
+      allow delete: if isSystemAdmin() && isValidId(attemptId);
+    }
+
+    // Instructor-authored declarative YAML lab drafts & published topologies
+    function isValidAuthoredLab(data) {
+      return data.keys().hasAll(['id', 'title', 'yamlContent', 'authorUid', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'title', 'track', 'targetCert', 'yamlContent',
+          'status', 'authorUid', 'authorName', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        (!data.keys().hasAny(['track']) || data.track in ['networking', 'maintenance', 'dual']) &&
+        (!data.keys().hasAny(['targetCert']) || (data.targetCert is string && data.targetCert.size() <= 120)) &&
+        data.yamlContent is string && data.yamlContent.size() >= 1 && data.yamlContent.size() <= 24000 &&
+        (!data.keys().hasAny(['status']) || data.status in ['draft', 'published']) &&
+        isValidId(data.authorUid) &&
+        (!data.keys().hasAny(['authorName']) || (data.authorName is string && data.authorName.size() <= 120)) &&
+        (!data.keys().hasAny(['createdAt']) || (data.createdAt is string && data.createdAt.size() <= 64)) &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    match /authored_labs/{labDraftId} {
+      allow get: if isSignedIn() && isValidId(labDraftId) && (
+        existing().status == 'published' ||
+        isInstructor() ||
+        isManager() ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.status == 'published' ||
+        isInstructor() ||
+        isManager() ||
+        isAdmin()
+      );
+      allow create: if (isInstructor() || isAdmin()) &&
+        isValidId(labDraftId) &&
+        incoming().id == labDraftId &&
+        incoming().authorUid == request.auth.uid &&
+        isValidAuthoredLab(incoming());
+      allow update: if (isInstructor() || isAdmin()) &&
+        isValidId(labDraftId) &&
+        incoming().id == existing().id &&
+        isValidAuthoredLab(incoming()) &&
+        (existing().authorUid == request.auth.uid || isAdmin()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'track', 'targetCert', 'yamlContent', 'status', 'updatedAt'
+        ]);
+      allow delete: if isValidId(labDraftId) && (
+        isAdmin() ||
+        (isInstructor() && existing().authorUid == request.auth.uid)
+      );
+    }
+
+    // Lab consumables & passive spares inventory
+    function isValidSpareInventory(data) {
+      return data.keys().hasAll(['id', 'sku', 'name', 'category', 'quantity', 'status', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'sku', 'name', 'category', 'unitPrice', 'quantity',
+          'unitLabel', 'lowStockTrigger', 'autoReorder', 'status',
+          'updatedBy', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.sku is string && data.sku.size() >= 1 && data.sku.size() <= 64 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
+        data.category in ['Patch', 'Copper', 'Bulk', 'Optics', 'Tools', 'Hardware'] &&
+        (!data.keys().hasAny(['unitPrice']) || (data.unitPrice is string && data.unitPrice.size() <= 32)) &&
+        data.quantity is number && data.quantity >= 0 && data.quantity <= 100000 &&
+        (!data.keys().hasAny(['unitLabel']) || (data.unitLabel is string && data.unitLabel.size() <= 64)) &&
+        (!data.keys().hasAny(['lowStockTrigger']) || (data.lowStockTrigger is number && data.lowStockTrigger >= 0)) &&
+        (!data.keys().hasAny(['autoReorder']) || data.autoReorder is bool) &&
+        data.status in ['HEALTHY', 'LOW STOCK', 'CRITICAL', 'RESTOCK QUEUED'] &&
+        (!data.keys().hasAny(['updatedBy']) || (data.updatedBy is string && data.updatedBy.size() <= 128)) &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    match /spares_inventory/{spareId} {
+      allow read: if isSignedIn() && (isLabTech() || isInstructor() || isManager() || isAdmin());
+      allow create, update: if (isLabTech() || isAdmin()) &&
+        isValidId(spareId) &&
+        incoming().id == spareId &&
+        isValidSpareInventory(incoming());
+      allow delete: if isAdmin() && isValidId(spareId);
+    }
+
+    // Supplier replenishment purchase orders
+    function isValidPurchaseOrder(data) {
+      return data.keys().hasAll(['id', 'poNumber', 'supplier', 'totalUsd', 'status', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'poNumber', 'supplier', 'totalUsd', 'status',
+          'lineItemsSummary', 'createdBy', 'updatedBy', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.poNumber is string && data.poNumber.size() >= 1 && data.poNumber.size() <= 64 &&
+        data.supplier is string && data.supplier.size() >= 1 && data.supplier.size() <= 160 &&
+        data.totalUsd is number && data.totalUsd >= 0 &&
+        data.status in ['draft', 'ordered', 'received'] &&
+        (!data.keys().hasAny(['lineItemsSummary']) || (data.lineItemsSummary is string && data.lineItemsSummary.size() <= 1000)) &&
+        (!data.keys().hasAny(['createdBy']) || (data.createdBy is string && data.createdBy.size() <= 128)) &&
+        (!data.keys().hasAny(['updatedBy']) || (data.updatedBy is string && data.updatedBy.size() <= 128)) &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    match /purchase_orders/{poId} {
+      allow read: if isSignedIn() && (isLabTech() || isManager() || isAdmin());
+      allow create, update: if (isLabTech() || isAdmin()) &&
+        isValidId(poId) &&
+        incoming().id == poId &&
+        isValidPurchaseOrder(incoming());
+      allow delete: if isAdmin() && isValidId(poId);
+    }
+
+    // Organization seat assignment & revocation actions
+    function isValidOrgSeatAction(data) {
+      return data.keys().hasAll(['id', 'memberId', 'email', 'action', 'actorUid', 'syncedAt']) &&
+        data.keys().hasOnly([
+          'id', 'orgName', 'memberId', 'memberName', 'email',
+          'action', 'roleLabel', 'enrolledTrack', 'actorUid', 'syncedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.memberId) &&
+        isValidId(data.actorUid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.action in ['invite', 'revoke'] &&
+        (!data.keys().hasAny(['orgName']) || (data.orgName is string && data.orgName.size() <= 160)) &&
+        (!data.keys().hasAny(['memberName']) || (data.memberName is string && data.memberName.size() <= 120)) &&
+        (!data.keys().hasAny(['roleLabel']) || (data.roleLabel is string && data.roleLabel.size() <= 80)) &&
+        (!data.keys().hasAny(['enrolledTrack']) || (data.enrolledTrack is string && data.enrolledTrack.size() <= 80)) &&
+        data.syncedAt is string && data.syncedAt.size() <= 64;
+    }
+
+    match /org_seat_actions/{actionId} {
+      allow get: if isSignedIn() && isValidId(actionId) && (isOrgManager() || isManager() || isAdmin());
+      allow list: if isSignedIn() && (isOrgManager() || isManager() || isAdmin());
+      allow create: if (isOrgManager() || isAdmin()) &&
+        isValidId(actionId) &&
+        incoming().id == actionId &&
+        incoming().actorUid == request.auth.uid &&
+        isValidOrgSeatAction(incoming());
+      allow update, delete: if isAdmin() && isValidId(actionId);
+    }
+
+    // Guardian / workforce sponsor notification preferences
+    function isValidGuardianPreference(data) {
+      return data.keys().hasAll(['uid', 'emailAlerts', 'smsAlerts', 'webhookAlerts', 'attFloor', 'failThreshold', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'uid', 'emailAlerts', 'smsAlerts', 'webhookAlerts',
+          'attFloor', 'failThreshold', 'lastAction', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.emailAlerts is bool &&
+        data.smsAlerts is bool &&
+        data.webhookAlerts is bool &&
+        data.attFloor is number && data.attFloor >= 50 && data.attFloor <= 95 &&
+        data.failThreshold is number && data.failThreshold >= 1 && data.failThreshold <= 5 &&
+        (!data.keys().hasAny(['lastAction']) || data.lastAction in ['update_rules', 'test_dispatch']) &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    match /guardian_preferences/{guardianUid} {
+      allow get: if isSignedIn() && isValidId(guardianUid) && (isOwner(guardianUid) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isSignedIn() &&
+        isValidId(guardianUid) &&
+        (isOwner(guardianUid) || isAdmin()) &&
+        incoming().uid == guardianUid &&
+        isValidGuardianPreference(incoming());
+      allow delete: if isAdmin() && isValidId(guardianUid);
+    }
+
+    // Learner lesson study notes & completion checkpoints
+    function isValidLessonNote(data) {
+      return data.keys().hasAll(['id', 'uid', 'courseId', 'lessonId', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'uid', 'courseId', 'lessonId', 'text', 'completed', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.uid) &&
+        data.courseId is string && data.courseId.size() >= 1 && data.courseId.size() <= 128 &&
+        data.lessonId is string && data.lessonId.size() >= 1 && data.lessonId.size() <= 128 &&
+        (!data.keys().hasAny(['text']) || (data.text is string && data.text.size() <= 4000)) &&
+        (!data.keys().hasAny(['completed']) || data.completed is bool) &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    match /lesson_notes/{noteId} {
+      allow get: if isSignedIn() && isValidId(noteId) && (existing().uid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() &&
+        isValidId(noteId) &&
+        incoming().id == noteId &&
+        incoming().uid == request.auth.uid &&
+        isValidLessonNote(incoming());
+      allow update: if isSignedIn() &&
+        isValidId(noteId) &&
+        isValidLessonNote(incoming()) &&
+        existing().uid == request.auth.uid &&
+        incoming().id == existing().id &&
+        incoming().uid == existing().uid;
+      allow delete: if isSignedIn() && isValidId(noteId) && (existing().uid == request.auth.uid || isAdmin());
+    }
+
+    // Socratic AI Q&A escalation tickets for SME Instructors
+    function isValidAiEscalation(data) {
+      return data.keys().hasAll(['id', 'studentId', 'studentName', 'topic', 'question', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'studentId', 'studentName', 'topic', 'question',
+          'aiDraftContext', 'track', 'status', 'instructorResponse',
+          'respondedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.studentId) &&
+        data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120 &&
+        data.topic is string && data.topic.size() >= 1 && data.topic.size() <= 160 &&
+        data.question is string && data.question.size() >= 1 && data.question.size() <= 1000 &&
+        (!data.keys().hasAny(['aiDraftContext']) || (data.aiDraftContext is string && data.aiDraftContext.size() <= 1000)) &&
+        (!data.keys().hasAny(['track']) || data.track in ['networking', 'maintenance', 'dual']) &&
+        data.status in ['open', 'in_review', 'resolved'] &&
+        (!data.keys().hasAny(['instructorResponse']) || (data.instructorResponse is string && data.instructorResponse.size() <= 2000)) &&
+        (!data.keys().hasAny(['respondedBy']) || (data.respondedBy is string && data.respondedBy.size() <= 128)) &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    match /ai_escalations/{escalationId} {
+      allow get: if isSignedIn() && isValidId(escalationId) && (
+        existing().studentId == request.auth.uid ||
+        isInstructor() ||
+        isManager() ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.studentId == request.auth.uid ||
+        isInstructor() ||
+        isManager() ||
+        isAdmin()
+      );
+      allow create: if isSignedIn() &&
+        isValidId(escalationId) &&
+        incoming().id == escalationId &&
+        (incoming().studentId == request.auth.uid || isInstructor() || isAdmin()) &&
+        isValidAiEscalation(incoming());
+      allow update: if isSignedIn() &&
+        isValidId(escalationId) &&
+        isValidAiEscalation(incoming()) &&
+        (isInstructor() || isAdmin()) &&
+        incoming().id == existing().id &&
+        incoming().studentId == existing().studentId &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(escalationId);
+    }
+
+    // Public bilingual course catalog & instructor-published syllabus bindings
+    function isValidCatalogCourse(data) {
+      return data.keys().hasAll(['id', 'slug', 'domain', 'cert', 'level', 'titleEn', 'descriptionEn', 'published', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'slug', 'domain', 'cert', 'level', 'durationEn', 'durationFr',
+          'labsCount', 'enrolledStudents', 'rating', 'price',
+          'titleEn', 'titleFr', 'descriptionEn', 'descriptionFr',
+          'objectivesEn', 'objectivesFr', 'syllabusModules', 'linkedLabIds',
+          'published', 'updatedBy', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 160 &&
+        data.domain in ['Hardware', 'Operating Systems', 'Networking', 'Software'] &&
+        data.cert is string && data.cert.size() >= 1 && data.cert.size() <= 120 &&
+        data.level in ['Beginner', 'Intermediate', 'Advanced'] &&
+        data.titleEn is string && data.titleEn.size() >= 1 && data.titleEn.size() <= 200 &&
+        (!data.keys().hasAny(['titleFr']) || (data.titleFr is string && data.titleFr.size() <= 200)) &&
+        data.descriptionEn is string && data.descriptionEn.size() >= 1 && data.descriptionEn.size() <= 1000 &&
+        (!data.keys().hasAny(['descriptionFr']) || (data.descriptionFr is string && data.descriptionFr.size() <= 1000)) &&
+        (!data.keys().hasAny(['durationEn']) || (data.durationEn is string && data.durationEn.size() <= 64)) &&
+        (!data.keys().hasAny(['durationFr']) || (data.durationFr is string && data.durationFr.size() <= 64)) &&
+        (!data.keys().hasAny(['price']) || (data.price is string && data.price.size() <= 64)) &&
+        (!data.keys().hasAny(['labsCount']) || (data.labsCount is number && data.labsCount >= 0 && data.labsCount <= 500)) &&
+        (!data.keys().hasAny(['enrolledStudents']) || (data.enrolledStudents is number && data.enrolledStudents >= 0)) &&
+        (!data.keys().hasAny(['rating']) || (data.rating is number && data.rating >= 0 && data.rating <= 5)) &&
+        (!data.keys().hasAny(['objectivesEn']) || (data.objectivesEn is list && data.objectivesEn.size() <= 16 && (data.objectivesEn.size() == 0 || data.objectivesEn[0] is string))) &&
+        (!data.keys().hasAny(['objectivesFr']) || (data.objectivesFr is list && data.objectivesFr.size() <= 16 && (data.objectivesFr.size() == 0 || data.objectivesFr[0] is string))) &&
+        (!data.keys().hasAny(['syllabusModules']) || (data.syllabusModules is list && data.syllabusModules.size() <= 12)) &&
+        (!data.keys().hasAny(['linkedLabIds']) || (data.linkedLabIds is list && data.linkedLabIds.size() <= 24 && (data.linkedLabIds.size() == 0 || data.linkedLabIds[0] is string))) &&
+        data.published is bool &&
+        (!data.keys().hasAny(['updatedBy']) || (data.updatedBy is string && data.updatedBy.size() <= 128)) &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    match /catalog_courses/{courseId} {
+      allow get: if isValidId(courseId) && (
+        existing().published == true ||
+        (isSignedIn() && (isInstructor() || isManager() || isAdmin()))
+      );
+      allow list: if resource.data.published == true ||
+        (isSignedIn() && (isInstructor() || isManager() || isAdmin()));
+      allow create, update: if (isInstructor() || isAdmin()) &&
+        isValidId(courseId) &&
+        incoming().id == courseId &&
+        isValidCatalogCourse(incoming());
+      allow delete: if isAdmin() && isValidId(courseId);
+    }
+
+    // Recipient-scoped real-time notifications
+    function isValidUserNotification(data) {
+      return data.keys().hasAll(['id', 'recipientUid', 'category', 'titleEn', 'bodyEn', 'read', 'createdBy', 'createdAt']) &&
+        data.keys().hasOnly([
+          'id', 'recipientUid', 'recipientRole', 'category',
+          'titleEn', 'titleFr', 'bodyEn', 'bodyFr',
+          'targetPath', 'read', 'createdBy', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.recipientUid) &&
+        (!data.keys().hasAny(['recipientRole']) || (data.recipientRole is string && data.recipientRole.size() <= 32)) &&
+        data.category in ['grade', 'certificate', 'escalation', 'fault', 'attendance', 'guardian', 'system'] &&
+        data.titleEn is string && data.titleEn.size() >= 1 && data.titleEn.size() <= 160 &&
+        (!data.keys().hasAny(['titleFr']) || (data.titleFr is string && data.titleFr.size() <= 160)) &&
+        data.bodyEn is string && data.bodyEn.size() >= 1 && data.bodyEn.size() <= 500 &&
+        (!data.keys().hasAny(['bodyFr']) || (data.bodyFr is string && data.bodyFr.size() <= 500)) &&
+        (!data.keys().hasAny(['targetPath']) || (data.targetPath is string && data.targetPath.size() <= 160)) &&
+        data.read is bool &&
+        isValidId(data.createdBy) &&
+        data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    match /notifications/{notifId} {
+      allow get: if isSignedIn() && isValidId(notifId) && (
+        existing().recipientUid == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.recipientUid == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isSignedIn() &&
+        isValidId(notifId) &&
+        incoming().id == notifId &&
+        incoming().createdBy == request.auth.uid &&
+        isValidUserNotification(incoming()) &&
+        (isInstructor() || isLabTech() || isOrgManager() || isAdmin() || incoming().recipientUid == request.auth.uid);
+      allow update: if isSignedIn() &&
+        isValidId(notifId) &&
+        (existing().recipientUid == request.auth.uid || isAdmin()) &&
+        isValidUserNotification(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+      allow delete: if isSignedIn() && isValidId(notifId) && (
+        existing().recipientUid == request.auth.uid ||
+        isAdmin()
+      );
+    }
+
+    // Student training cohorts (managed by instructors, org managers, managers, and admins)
+    function isValidCohort(data) {
+      return data.keys().hasAll(['id', 'name', 'code', 'track', 'instructorId', 'studentIds', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'name', 'code', 'track', 'instructorId', 'instructorName',
+          'orgName', 'studentIds', 'targetCert', 'status', 'startDate', 'endDate',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
+        data.code is string && data.code.size() >= 1 && data.code.size() <= 64 &&
+        data.track in ['networking', 'maintenance', 'dual'] &&
+        isValidId(data.instructorId) &&
+        (!data.keys().hasAny(['instructorName']) || (data.instructorName is string && data.instructorName.size() <= 120)) &&
+        (!data.keys().hasAny(['orgName']) || (data.orgName is string && data.orgName.size() <= 160)) &&
+        data.studentIds is list && data.studentIds.size() <= 100 && (data.studentIds.size() == 0 || data.studentIds[0] is string) &&
+        (!data.keys().hasAny(['targetCert']) || (data.targetCert is string && data.targetCert.size() <= 120)) &&
+        data.status in ['active', 'planned', 'completed', 'archived'] &&
+        (!data.keys().hasAny(['startDate']) || (data.startDate is string && data.startDate.size() <= 32)) &&
+        (!data.keys().hasAny(['endDate']) || (data.endDate is string && data.endDate.size() <= 32)) &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    match /cohorts/{cohortId} {
+      allow get: if isSignedIn() && isValidId(cohortId) && (
+        isInstructor() ||
+        isOrgManager() ||
+        isManager() ||
+        isAdmin() ||
+        existing().status == 'active' ||
+        request.auth.uid in existing().studentIds
+      );
+      allow list: if isSignedIn() && (
+        isInstructor() ||
+        isOrgManager() ||
+        isManager() ||
+        isAdmin() ||
+        resource.data.status == 'active' ||
+        request.auth.uid in resource.data.studentIds
+      );
+      allow create, update: if (isInstructor() || isOrgManager() || isManager() || isAdmin()) &&
+        isValidId(cohortId) &&
+        incoming().id == cohortId &&
+        isValidCohort(incoming());
+      allow delete: if isValidId(cohortId) && (
+        isAdmin() ||
+        (isInstructor() && existing().instructorId == request.auth.uid)
+      );
+    }
+
+    // Server-authoritative timed certification mock exam sessions (clients read own; only server/system_admin writes)
+    function isValidExamSession(data) {
+      return data.keys().hasAll(['id', 'userId', 'track', 'title', 'questionIds', 'status', 'durationSeconds', 'passPercent', 'startedAt', 'expiresAt']) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'userEmail', 'userRole', 'track', 'title',
+          'questionIds', 'status', 'durationSeconds', 'passPercent',
+          'startedAt', 'expiresAt', 'submittedAt', 'score', 'maxScore', 'percentage', 'passed'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.userId) &&
+        data.track in ['ccna_200_301', 'comptia_a_plus', 'dual_infra'] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.questionIds is list && data.questionIds.size() <= 40 &&
+        data.status in ['in_progress', 'submitted', 'expired'] &&
+        data.durationSeconds is number && data.durationSeconds >= 60 && data.durationSeconds <= 14400 &&
+        data.passPercent is number && data.passPercent >= 50 && data.passPercent <= 100 &&
+        data.startedAt is string && data.startedAt.size() <= 64 &&
+        data.expiresAt is string && data.expiresAt.size() <= 64;
+    }
+
+    match /exam_sessions/{sessionId} {
+      allow get: if isSignedIn() && isValidId(sessionId) && (
+        existing().userId == request.auth.uid ||
+        isInstructor() ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        isInstructor() ||
+        isAdmin()
+      );
+      allow create, update: if isSystemAdmin() && isValidId(sessionId) && incoming().id == sessionId && isValidExamSession(incoming());
+      allow delete: if isSystemAdmin() && isValidId(sessionId);
+    }
+
+    // Organization seat onboarding invitations
+    function isValidOrgInvite(data) {
+      return data.keys().hasAll(['id', 'orgName', 'email', 'status', 'invitedByUid', 'expiresAt', 'createdAt']) &&
+        data.keys().hasOnly([
+          'id', 'tenantId', 'orgName', 'email', 'memberName', 'roleLabel',
+          'enrolledTrack', 'cohortId', 'status', 'invitedByUid',
+          'acceptedByUid', 'acceptedAt', 'expiresAt', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.orgName is string && data.orgName.size() >= 1 && data.orgName.size() <= 160 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.status in ['pending', 'accepted', 'revoked', 'expired'] &&
+        isValidId(data.invitedByUid) &&
+        (!data.keys().hasAny(['enrolledTrack']) || data.enrolledTrack in ['networking', 'maintenance', 'dual']) &&
+        (!data.keys().hasAny(['tenantId']) || (data.tenantId is string && data.tenantId.size() <= 128)) &&
+        (!data.keys().hasAny(['memberName']) || (data.memberName is string && data.memberName.size() <= 120)) &&
+        (!data.keys().hasAny(['roleLabel']) || (data.roleLabel is string && data.roleLabel.size() <= 80)) &&
+        (!data.keys().hasAny(['cohortId']) || (data.cohortId is string && data.cohortId.size() <= 128)) &&
+        data.expiresAt is string && data.expiresAt.size() <= 64 &&
+        data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    match /org_invites/{inviteId} {
+      allow get: if isSignedIn() && isValidId(inviteId) && (
+        isOrgManager() ||
+        isManager() ||
+        isAdmin() ||
+        (request.auth.token.keys().hasAll(['email', 'email_verified']) &&
+          request.auth.token.email_verified == true &&
+          existing().email == request.auth.token.email)
+      );
+      allow list: if isSignedIn() && (
+        isOrgManager() ||
+        isManager() ||
+        isAdmin() ||
+        (request.auth.token.keys().hasAll(['email', 'email_verified']) &&
+          request.auth.token.email_verified == true &&
+          resource.data.email == request.auth.token.email)
+      );
+      allow create: if (isOrgManager() || isAdmin()) &&
+        isValidId(inviteId) &&
+        incoming().id == inviteId &&
+        incoming().invitedByUid == request.auth.uid &&
+        incoming().status == 'pending' &&
+        isValidOrgInvite(incoming());
+      allow update: if (isOrgManager() || isAdmin()) &&
+        isValidId(inviteId) &&
+        incoming().id == existing().id &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        isValidOrgInvite(incoming());
+      allow delete: if isAdmin() && isValidId(inviteId);
+    }
+
+    // Organization itemized billing invoices
+    function isValidOrgInvoice(data) {
+      return data.keys().hasAll(['id', 'invoiceNumber', 'orgName', 'billingPeriod', 'seatsBilled', 'totalUsd', 'status', 'issuedAt']) &&
+        data.keys().hasOnly([
+          'id', 'invoiceNumber', 'tenantId', 'orgName', 'billingPeriod',
+          'seatsBilled', 'unitRateUsd', 'totalUsd', 'status', 'lineItems',
+          'issuedAt', 'dueDate', 'updatedBy', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.invoiceNumber is string && data.invoiceNumber.size() >= 1 && data.invoiceNumber.size() <= 64 &&
+        data.orgName is string && data.orgName.size() >= 1 && data.orgName.size() <= 160 &&
+        data.billingPeriod is string && data.billingPeriod.size() >= 1 && data.billingPeriod.size() <= 32 &&
+        data.seatsBilled is number && data.seatsBilled >= 0 && data.seatsBilled <= 100000 &&
+        data.totalUsd is number && data.totalUsd >= 0 &&
+        data.status in ['draft', 'issued', 'paid', 'overdue'] &&
+        (!data.keys().hasAny(['lineItems']) || (data.lineItems is list && data.lineItems.size() <= 20)) &&
+        data.issuedAt is string && data.issuedAt.size() <= 64;
+    }
+
+    match /org_invoices/{invoiceId} {
+      allow get: if isSignedIn() && isValidId(invoiceId) && (isOrgManager() || isManager() || isAdmin());
+      allow list: if isSignedIn() && (isOrgManager() || isManager() || isAdmin());
+      allow create, update: if (isOrgManager() || isAdmin()) &&
+        isValidId(invoiceId) &&
+        incoming().id == invoiceId &&
+        isValidOrgInvoice(incoming());
+      allow delete: if isSystemAdmin() && isValidId(invoiceId);
+    }
+
+    // Conflict-free lab bay reservations
+    function isValidLabReservation(data) {
+      return data.keys().hasAll(['id', 'assetId', 'assetTag', 'bay', 'reservedByUid', 'reservedByName', 'purpose', 'startIso', 'endIso', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'assetId', 'assetTag', 'bay', 'cohortId', 'cohortName',
+          'reservedByUid', 'reservedByName', 'purpose', 'startIso', 'endIso',
+          'status', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.assetId) &&
+        data.assetTag is string && data.assetTag.size() >= 1 && data.assetTag.size() <= 64 &&
+        data.bay is string && data.bay.size() >= 1 && data.bay.size() <= 64 &&
+        isValidId(data.reservedByUid) &&
+        data.reservedByName is string && data.reservedByName.size() >= 1 && data.reservedByName.size() <= 120 &&
+        data.purpose is string && data.purpose.size() >= 1 && data.purpose.size() <= 200 &&
+        data.startIso is string && data.startIso.size() <= 64 &&
+        data.endIso is string && data.endIso.size() <= 64 &&
+        data.status in ['scheduled', 'active', 'completed', 'cancelled'] &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    match /lab_reservations/{resId} {
+      allow get: if isSignedIn() && isValidId(resId) && (isLabTech() || isInstructor() || isManager() || isAdmin());
+      allow list: if isSignedIn() && (isLabTech() || isInstructor() || isManager() || isAdmin());
+      allow create: if (isLabTech() || isAdmin()) &&
+        isValidId(resId) &&
+        incoming().id == resId &&
+        incoming().reservedByUid == request.auth.uid &&
+        isValidLabReservation(incoming());
+      allow update: if (isLabTech() || isAdmin()) &&
+        isValidId(resId) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        isValidLabReservation(incoming());
+      allow delete: if (isLabTech() || isAdmin()) && isValidId(resId);
+    }
+
+    // Phase 5: Learner Adaptive AI Study Plans
+    function isValidStudyPlan(data) {
+      return data.keys().hasAll(['id', 'userId', 'targetCert', 'track', 'weakestDomains', 'steps', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'targetCert', 'track', 'weakestDomains',
+          'summaryEn', 'summaryFr', 'steps',
+          'primaryMilestoneId', 'primaryMilestoneDate', 'dailyGoalMinutes',
+          'completedMinutesToday', 'lastCalculatedDate', 'pacingStatus',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.userId) &&
+        data.targetCert is string && data.targetCert.size() >= 1 && data.targetCert.size() <= 120 &&
+        data.track in ['networking', 'maintenance', 'dual'] &&
+        data.weakestDomains is list && data.weakestDomains.size() <= 8 &&
+        (data.weakestDomains.size() == 0 || data.weakestDomains[0] is string) &&
+        (!data.keys().hasAny(['summaryEn']) || (data.summaryEn is string && data.summaryEn.size() <= 800)) &&
+        (!data.keys().hasAny(['summaryFr']) || (data.summaryFr is string && data.summaryFr.size() <= 800)) &&
+        data.steps is list && data.steps.size() <= 14 &&
+        (data.steps.size() == 0 || data.steps[0] is map) &&
+        (!data.keys().hasAny(['primaryMilestoneId']) || (data.primaryMilestoneId is string && data.primaryMilestoneId.size() <= 128)) &&
+        (!data.keys().hasAny(['primaryMilestoneDate']) || (data.primaryMilestoneDate is string && data.primaryMilestoneDate.size() <= 32)) &&
+        (!data.keys().hasAny(['dailyGoalMinutes']) || (data.dailyGoalMinutes is number && data.dailyGoalMinutes >= 0 && data.dailyGoalMinutes <= 600)) &&
+        (!data.keys().hasAny(['completedMinutesToday']) || (data.completedMinutesToday is number && data.completedMinutesToday >= 0 && data.completedMinutesToday <= 600)) &&
+        (!data.keys().hasAny(['lastCalculatedDate']) || (data.lastCalculatedDate is string && data.lastCalculatedDate.size() <= 32)) &&
+        (!data.keys().hasAny(['pacingStatus']) || data.pacingStatus in ['ahead', 'on_track', 'catch_up']) &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    match /study_plans/{planId} {
+      allow get: if isSignedIn() && isValidId(planId) && (
+        existing().userId == request.auth.uid ||
+        isInstructor() ||
+        isManager() ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        isInstructor() ||
+        isManager() ||
+        isAdmin()
+      );
+      allow create: if isSignedIn() &&
+        isValidId(planId) &&
+        incoming().id == planId &&
+        incoming().userId == request.auth.uid &&
+        isValidStudyPlan(incoming());
+      allow update: if isSignedIn() &&
+        isValidId(planId) &&
+        existing().userId == request.auth.uid &&
+        incoming().id == existing().id &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        isValidStudyPlan(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'targetCert', 'track', 'weakestDomains', 'summaryEn', 'summaryFr', 'steps',
+          'primaryMilestoneId', 'primaryMilestoneDate', 'dailyGoalMinutes',
+          'completedMinutesToday', 'lastCalculatedDate', 'pacingStatus', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(planId) && (
+        existing().userId == request.auth.uid ||
+        isSystemAdmin()
+      );
+    }
+
+    // Learner Study Milestones (personal exam & skill deadlines for daily goal pacing)
+    function isValidStudyMilestone(data) {
+      return data.keys().hasAll([
+          'id', 'userId', 'titleEn', 'targetCert', 'track',
+          'targetDate', 'targetReadiness', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'titleEn', 'titleFr', 'targetCert', 'track',
+          'targetDate', 'targetReadiness', 'status', 'source', 'cohortId',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.userId) &&
+        data.titleEn is string && data.titleEn.size() >= 1 && data.titleEn.size() <= 160 &&
+        (!data.keys().hasAny(['titleFr']) || (data.titleFr is string && data.titleFr.size() <= 160)) &&
+        data.targetCert is string && data.targetCert.size() >= 1 && data.targetCert.size() <= 120 &&
+        data.track in ['networking', 'maintenance', 'dual'] &&
+        data.targetDate is string && data.targetDate.size() >= 8 && data.targetDate.size() <= 32 &&
+        data.targetReadiness is number && data.targetReadiness >= 50 && data.targetReadiness <= 100 &&
+        data.status in ['active', 'achieved', 'archived'] &&
+        (!data.keys().hasAny(['source']) || data.source in ['learner', 'cohort']) &&
+        (!data.keys().hasAny(['cohortId']) || (data.cohortId is string && data.cohortId.size() <= 128)) &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    match /study_milestones/{milestoneId} {
+      allow get: if isSignedIn() && isValidId(milestoneId) && (
+        existing().userId == request.auth.uid ||
+        isInstructor() ||
+        isManager() ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        isInstructor() ||
+        isManager() ||
+        isAdmin()
+      );
+      allow create: if isSignedIn() &&
+        isValidId(milestoneId) &&
+        incoming().id == milestoneId &&
+        incoming().userId == request.auth.uid &&
+        isValidStudyMilestone(incoming());
+      allow update: if isSignedIn() &&
+        isValidId(milestoneId) &&
+        existing().userId == request.auth.uid &&
+        incoming().id == existing().id &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        isValidStudyMilestone(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'titleEn', 'titleFr', 'targetCert', 'track',
+          'targetDate', 'targetReadiness', 'status', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(milestoneId) && (
+        existing().userId == request.auth.uid ||
+        isSystemAdmin()
+      );
+    }
+
+    // Phase 5: Spaced-Repetition SM-2 Flashcards
+    function isValidFlashcard(data) {
+      return data.keys().hasAll([
+          'id', 'userId', 'domain', 'track', 'frontEn', 'backEn',
+          'intervalDays', 'easeFactor', 'repetitions', 'nextReviewAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'domain', 'track',
+          'frontEn', 'frontFr', 'backEn', 'backFr', 'hintEn', 'hintFr',
+          'intervalDays', 'easeFactor', 'repetitions', 'nextReviewAt',
+          'lastReviewedAt', 'reviewCount', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.userId) &&
+        data.domain is string && data.domain.size() >= 1 && data.domain.size() <= 160 &&
+        data.track in ['networking', 'maintenance', 'dual'] &&
+        data.frontEn is string && data.frontEn.size() >= 1 && data.frontEn.size() <= 600 &&
+        (!data.keys().hasAny(['frontFr']) || (data.frontFr is string && data.frontFr.size() <= 600)) &&
+        data.backEn is string && data.backEn.size() >= 1 && data.backEn.size() <= 1200 &&
+        (!data.keys().hasAny(['backFr']) || (data.backFr is string && data.backFr.size() <= 1200)) &&
+        (!data.keys().hasAny(['hintEn']) || (data.hintEn is string && data.hintEn.size() <= 300)) &&
+        (!data.keys().hasAny(['hintFr']) || (data.hintFr is string && data.hintFr.size() <= 300)) &&
+        data.intervalDays is number && data.intervalDays >= 0 && data.intervalDays <= 3650 &&
+        data.easeFactor is number && data.easeFactor >= 1.2 && data.easeFactor <= 4.0 &&
+        data.repetitions is number && data.repetitions >= 0 && data.repetitions <= 500 &&
+        data.nextReviewAt is string && data.nextReviewAt.size() <= 64 &&
+        (!data.keys().hasAny(['lastReviewedAt']) || (data.lastReviewedAt is string && data.lastReviewedAt.size() <= 64)) &&
+        (!data.keys().hasAny(['reviewCount']) || (data.reviewCount is number && data.reviewCount >= 0 && data.reviewCount <= 5000)) &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    match /flashcards/{cardId} {
+      allow get: if isSignedIn() && isValidId(cardId) && (
+        existing().userId == request.auth.uid ||
+        isInstructor() ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        isInstructor() ||
+        isAdmin()
+      );
+      allow create: if isSignedIn() &&
+        isValidId(cardId) &&
+        incoming().id == cardId &&
+        incoming().userId == request.auth.uid &&
+        isValidFlashcard(incoming());
+      allow update: if isSignedIn() &&
+        isValidId(cardId) &&
+        existing().userId == request.auth.uid &&
+        incoming().id == existing().id &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        isValidFlashcard(incoming());
+      allow delete: if isSignedIn() && isValidId(cardId) && (
+        existing().userId == request.auth.uid ||
+        isSystemAdmin()
+      );
+    }
+
+    // Phase 5: Live QR Cohort / Lab-Bay Attendance Sessions
+    function isValidAttendanceSession(data) {
+      return data.keys().hasAll([
+          'id', 'cohortId', 'hostUid', 'hostName', 'code',
+          'active', 'durationMinutes', 'expiresAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'cohortId', 'cohortCode', 'cohortName',
+          'hostUid', 'hostName', 'hostRole', 'bay', 'reservationId',
+          'code', 'active', 'durationMinutes', 'checkInCount',
+          'expiresAt', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.cohortId is string && data.cohortId.size() >= 1 && data.cohortId.size() <= 128 &&
+        (!data.keys().hasAny(['cohortCode']) || (data.cohortCode is string && data.cohortCode.size() <= 64)) &&
+        (!data.keys().hasAny(['cohortName']) || (data.cohortName is string && data.cohortName.size() <= 160)) &&
+        isValidId(data.hostUid) &&
+        data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 120 &&
+        (!data.keys().hasAny(['hostRole']) || (data.hostRole is string && data.hostRole.size() <= 32)) &&
+        (!data.keys().hasAny(['bay']) || (data.bay is string && data.bay.size() <= 64)) &&
+        (!data.keys().hasAny(['reservationId']) || (data.reservationId is string && data.reservationId.size() <= 128)) &&
+        data.code is string && data.code.size() >= 4 && data.code.size() <= 16 &&
+        data.active is bool &&
+        data.durationMinutes is number && data.durationMinutes >= 5 && data.durationMinutes <= 480 &&
+        (!data.keys().hasAny(['checkInCount']) || (data.checkInCount is number && data.checkInCount >= 0 && data.checkInCount <= 5000)) &&
+        data.expiresAt is string && data.expiresAt.size() <= 64 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    match /attendance_sessions/{sessionId} {
+      allow get: if isSignedIn() && isValidId(sessionId);
+      allow list: if isSignedIn();
+      allow create: if (isInstructor() || isLabTech() || isAdmin()) &&
+        isValidId(sessionId) &&
+        incoming().id == sessionId &&
+        incoming().hostUid == request.auth.uid &&
+        isValidAttendanceSession(incoming());
+      allow update: if isSignedIn() && isValidId(sessionId) && (
+        ((isInstructor() || isLabTech() || isAdmin()) &&
+          incoming().id == existing().id &&
+          incoming().hostUid == existing().hostUid &&
+          incoming().createdAt == existing().createdAt &&
+          isValidAttendanceSession(incoming())) ||
+        (hasRole('student') &&
+          existing().active == true &&
+          incoming().id == existing().id &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['checkInCount', 'updatedAt']) &&
+          incoming().checkInCount == existing().checkInCount + 1 &&
+          isValidAttendanceSession(incoming()))
+      );
+      allow delete: if (isInstructor() || isLabTech() || isAdmin()) && isValidId(sessionId);
+    }
+
+    // Phase 5: Early-Warning Alert Dispatches
+    function isValidAlertDispatch(data) {
+      return data.keys().hasAll([
+          'id', 'ruleCode', 'studentId', 'guardianId', 'channel',
+          'severity', 'summaryEn', 'consentVerified', 'triggeredByUid', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ruleCode', 'studentId', 'studentName', 'guardianId',
+          'channel', 'severity', 'summaryEn', 'summaryFr',
+          'consentVerified', 'triggeredByUid', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.ruleCode in ['ATT-01', 'ASSESS-02'] &&
+        isValidId(data.studentId) &&
+        (!data.keys().hasAny(['studentName']) || (data.studentName is string && data.studentName.size() <= 120)) &&
+        isValidId(data.guardianId) &&
+        data.channel in ['portal', 'email', 'sms', 'webhook'] &&
+        data.severity in ['high', 'medium'] &&
+        data.summaryEn is string && data.summaryEn.size() >= 1 && data.summaryEn.size() <= 500 &&
+        (!data.keys().hasAny(['summaryFr']) || (data.summaryFr is string && data.summaryFr.size() <= 500)) &&
+        data.consentVerified == true &&
+        isValidId(data.triggeredByUid) &&
+        data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    match /alert_dispatches/{dispatchId} {
+      allow get: if isSignedIn() && isValidId(dispatchId) && (
+        existing().guardianId == request.auth.uid ||
+        existing().studentId == request.auth.uid ||
+        isInstructor() ||
+        isManager() ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.guardianId == request.auth.uid ||
+        resource.data.studentId == request.auth.uid ||
+        isInstructor() ||
+        isManager() ||
+        isAdmin()
+      );
+      allow create: if isSignedIn() &&
+        isValidId(dispatchId) &&
+        incoming().id == dispatchId &&
+        incoming().triggeredByUid == request.auth.uid &&
+        isValidAlertDispatch(incoming()) && (
+          isInstructor() ||
+          isAdmin() ||
+          (isGuardian() && incoming().guardianId == request.auth.uid && isLinkedStudent(incoming().studentId))
+        );
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(dispatchId);
+    }
+
+    // Phase 5: Opt-In Sanitized Public Competency Portfolios (Zero PII)
+    function isValidPublicPortfolio(data) {
+      return data.keys().hasAll([
+          'uid', 'enabled', 'displayName', 'track', 'certReadiness',
+          'completedLabs', 'domainScores', 'verifiedCertIds', 'clearedLabTitles', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'enabled', 'displayName', 'headlineEn', 'headlineFr',
+          'track', 'certReadiness', 'completedLabs', 'domainScores',
+          'verifiedCertIds', 'clearedLabTitles', 'updatedAt'
+        ]) &&
+        !data.keys().hasAny(['email', 'phoneNumber', 'phone', 'address']) &&
+        isValidId(data.uid) &&
+        data.enabled is bool &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        (!data.keys().hasAny(['headlineEn']) || (data.headlineEn is string && data.headlineEn.size() <= 240)) &&
+        (!data.keys().hasAny(['headlineFr']) || (data.headlineFr is string && data.headlineFr.size() <= 240)) &&
+        data.track in ['networking', 'maintenance', 'dual', 'none'] &&
+        data.certReadiness is number && data.certReadiness >= 0 && data.certReadiness <= 100 &&
+        data.completedLabs is number && data.completedLabs >= 0 && data.completedLabs <= 1000 &&
+        data.domainScores is list && data.domainScores.size() <= 10 &&
+        (data.domainScores.size() == 0 || data.domainScores[0] is map) &&
+        data.verifiedCertIds is list && data.verifiedCertIds.size() <= 12 &&
+        (data.verifiedCertIds.size() == 0 || data.verifiedCertIds[0] is string) &&
+        data.clearedLabTitles is list && data.clearedLabTitles.size() <= 24 &&
+        (data.clearedLabTitles.size() == 0 || data.clearedLabTitles[0] is string) &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    match /public_portfolios/{uid} {
+      allow get: if isValidId(uid) && (
+        existing().enabled == true ||
+        (isSignedIn() && (isOwner(uid) || isAdmin()))
+      );
+      allow list: if resource.data.enabled == true ||
+        (isSignedIn() && (resource.data.uid == request.auth.uid || isAdmin()));
+      allow create, update: if isSignedIn() &&
+        isValidId(uid) &&
+        (isOwner(uid) || isAdmin()) &&
+        incoming().uid == uid &&
+        isValidPublicPortfolio(incoming());
+      allow delete: if isSignedIn() && isValidId(uid) && (isOwner(uid) || isAdmin());
+    }
+  }
+}
